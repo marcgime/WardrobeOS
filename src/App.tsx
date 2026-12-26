@@ -11,7 +11,7 @@ import {
   createFirestoreUserProfileRepository,
   type AuthViewState
 } from "@/features/auth";
-import { IngestPage, ReviewPage } from "@/features/ingest";
+import { IngestPage } from "@/features/ingest";
 import { WardrobePage } from "@/features/wardrobe";
 import { StylistPage } from "@/features/stylist";
 import { AdminPage } from "@/features/admin";
@@ -200,18 +200,7 @@ export function App() {
           }
         />
 
-        <Route
-          path="/ingest/review"
-          element={
-            <AuthGuard authState={authState}>
-              {authState.status === "authenticated" ? (
-                <AppShell profile={authState.profile} onSignOut={() => void handleSignOut()}>
-                  <ReviewPage profile={authState.profile} />
-                </AppShell>
-              ) : null}
-            </AuthGuard>
-          }
-        />
+        <Route path="/ingest/review" element={<Navigate to="/ingest" replace />} />
 
         <Route
           path="/stylist"

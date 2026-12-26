@@ -45,6 +45,7 @@ Presenta el inventario de prendas `active` del usuario en una cuadrícula limpia
 - **BR-WARDROBE-01** `[CRITICAL]`: El borrado de una prenda ejecuta siempre los tres pasos en cascada: `DELETE /api/r2/object` en R2, borrado de `items/{itemId}` en Firestore y limpieza a `null` (o eliminación en `accessories[]`) de las referencias en `outfits`.
 - **BR-WARDROBE-02** `[CRITICAL]`: El inventario principal solo lista prendas con `ownerId == currentUser.uid` y `status == "active"`.
 - **BR-WARDROBE-03** `[INFO]`: La cuadrícula mantiene proporción estricta `1:1` sobre `color.surface.garmentCanvas`.
+- **BR-WARDROBE-04** `[WARNING]`: Al pulsar sobre una prenda del armario se abre una tarjeta ampliada (`GarmentDetailModal`) con su imagen en la parte superior y un formulario editable en la parte inferior que permite guardar los cambios vía `WardrobeService.updateItem` o descartarlos sin persistir.
 
 ---
 
@@ -68,3 +69,4 @@ sequenceDiagram
 |---|---|---|---|
 | CT-01 | `filterWardrobeItems` | `src/features/wardrobe/services/wardrobeFilters.ts` | `tests/unit/wardrobe/wardrobe_filters.test.ts` |
 | CT-02 | `WardrobeService` | `src/features/wardrobe/services/wardrobeService.ts` | `tests/unit/wardrobe/wardrobe_service.test.ts` |
+| UI Ficha editable | `GarmentDetailModal` | `src/features/wardrobe/components/GarmentDetailModal.tsx` | `tests/unit/wardrobe/garment_detail_modal.test.tsx` |

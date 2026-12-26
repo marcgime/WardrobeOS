@@ -7,6 +7,7 @@ import type { ItemCategory, ItemSeason, UserProfile, WardrobeItem } from "@/core
 import { filterWardrobeItems, type WardrobeFilterState } from "../services/wardrobeFilters";
 import { createFirestoreWardrobeAdapter, WardrobeService } from "../services/wardrobeService";
 import { PrivateGarmentImage } from "../components/PrivateGarmentImage";
+import { GarmentDetailModal, type GarmentEditablePatch } from "../components/GarmentDetailModal";
 
 interface WardrobePageProps {
   profile: UserProfile;
@@ -32,6 +33,7 @@ const SEASONS: ReadonlyArray<{ value: ItemSeason | "all"; label: string }> = [
 
 export function WardrobePage({ profile }: WardrobePageProps) {
   const [items, setItems] = useState<WardrobeItem[]>([]);
+  const [selectedItem, setSelectedItem] = useState<WardrobeItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<WardrobeFilterState>({
@@ -93,10 +95,19 @@ export function WardrobePage({ profile }: WardrobePageProps) {
     [items, profile.uid, filters]
   );
 
+  const handleSaveEdit = async (itemId: string, patch: GarmentEditablePatch) => {
+    await wardrobeService.updateItem(itemId, patch);
+    const updatedAt = new Date().toISOString();
+    setItems((prev) =>
+      prev.map((item) => (item.itemId === itemId ? { ...item, ...patch, updatedAt } : item))
+    );
+  };
+
   const handleDelete = async (itemId: string) => {
     try {
       await wardrobeService.deleteItemCascade(profile.uid, itemId);
       setItems((prev) => prev.filter((item) => item.itemId !== itemId));
+      setSelectedItem((current) => (current?.itemId === itemId ? null : current));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al eliminar la prenda.");
     }
@@ -172,18 +183,31 @@ export function WardrobePage({ profile }: WardrobePageProps) {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {visibleItems.map((item) => (
             <article key={item.itemId} className="space-y-2 group">
-              <PrivateGarmentImage
-                imagePath={item.imageUrl}
-                alt={item.subcategory || item.category}
-                client={workerClient}
-              />
+              <button
+                type="button"
+                onClick={() => setSelectedItem(item)}
+                aria-label={`Editar ${item.subcategory || item.category}`}
+                className="block w-full text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus cursor-pointer"
+              >
+                <PrivateGarmentImage
+                  imagePath={item.imageUrl}
+                  alt={item.subcategory || item.category}
+                  client={workerClient}
+                />
+              </button>
               <div className="flex items-start justify-between gap-2 px-0.5">
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(item)}
+                  className="min-w-0 text-left flex-1 hover:underline"
+                >
                   <p className="text-xs font-medium text-ink-primary truncate">
                     {item.subcategory || item.category}
                   </p>
-                  <p className="text-xs text-ink-secondary truncate">{item.primaryColor || "Sin color"}</p>
-                </div>
+                  <p className="text-xs text-ink-secondary truncate">
+                    {item.primaryColor || "Sin color"}
+                  </p>
+                </button>
                 <div className="flex items-center gap-1 shrink-0">
                   <Link
                     to={`/stylist?baseItemId=${encodeURIComponent(item.itemId)}`}
@@ -207,6 +231,15 @@ export function WardrobePage({ profile }: WardrobePageProps) {
           ))}
         </div>
       )}
+
+      {selectedItem ? (
+        <GarmentDetailModal
+          item={selectedItem}
+          workerClient={workerClient}
+          onSave={handleSaveEdit}
+          onClose={() => setSelectedItem(null)}
+        />
+      ) : null}
     </section>
   );
 }

@@ -117,4 +117,50 @@ describe("MOD-ingest: BatchIngestQueue (cola secuencial anti-OOM)", () => {
       })
     );
   });
+
+  it("emite cada borrador vía onDraftCreated inmediatamente al terminar cada imagen", async () => {
+    const events: string[] = [];
+    let seq = 0;
+    const files = [
+      new File(["1"], "camisa.jpg", { type: "image/jpeg" }),
+      new File(["2"], "pantalon.jpg", { type: "image/jpeg" })
+    ];
+
+    const queue = new BatchIngestQueue({
+      ownerId: "uid-1",
+      generateId: () => `item-${++seq}`,
+      processImage: async (file) => {
+        events.push(`process:${file.name}`);
+        return {
+          blob: new Blob(["webp"], { type: "image/webp" }),
+          width: 800,
+          height: 800,
+          mimeType: "image/webp",
+          convertedFromHeic: false
+        };
+      },
+      uploadToR2: async (itemId) => ({
+        itemId,
+        imageKey: `uid-1/${itemId}.webp`,
+        imageUrl: `/api/r2/object/${itemId}`
+      }),
+      saveDraftItem: async (draft) => {
+        events.push(`save:${draft.itemId}`);
+      },
+      onDraftCreated: (draft) => {
+        events.push(`created:${draft.itemId}`);
+      }
+    });
+
+    await queue.enqueueFiles(files);
+
+    expect(events).toEqual([
+      "process:camisa.jpg",
+      "save:item-1",
+      "created:item-1",
+      "process:pantalon.jpg",
+      "save:item-2",
+      "created:item-2"
+    ]);
+  });
 });

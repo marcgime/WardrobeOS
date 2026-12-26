@@ -78,4 +78,28 @@ describe("MOD-wardrobe: WardrobeService.deleteItemCascade", () => {
     });
     expect(adapter.deleteItemDoc).toHaveBeenCalledWith("item-del");
   });
+
+  it("persiste los cambios editados de una prenda mediante updateItem", async () => {
+    const adapter: WardrobePersistenceAdapter = {
+      listActiveItems: vi.fn().mockResolvedValue([]),
+      updateItem: vi.fn().mockResolvedValue(undefined),
+      deleteR2Object: vi.fn().mockResolvedValue(undefined),
+      listOwnerOutfits: vi.fn().mockResolvedValue([]),
+      updateOutfitSlots: vi.fn().mockResolvedValue(undefined),
+      deleteItemDoc: vi.fn().mockResolvedValue(undefined)
+    };
+
+    const service = new WardrobeService(adapter);
+    await service.updateItem("item-edit", {
+      subcategory: "camisa oxford",
+      primaryColor: "azul cielo",
+      seasons: ["spring", "autumn"]
+    });
+
+    expect(adapter.updateItem).toHaveBeenCalledWith("item-edit", {
+      subcategory: "camisa oxford",
+      primaryColor: "azul cielo",
+      seasons: ["spring", "autumn"]
+    });
+  });
 });

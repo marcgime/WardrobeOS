@@ -27,4 +27,3 @@ export {
   type ReviewDraftAdapter
 } from "./services/reviewService";
 export { IngestPage } from "./pages/IngestPage";
-export { ReviewPage } from "./pages/ReviewPage";

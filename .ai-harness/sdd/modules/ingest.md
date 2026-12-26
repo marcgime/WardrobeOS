@@ -22,7 +22,7 @@ Gestiona la captura individual o por lotes de prendas, el pipeline determinista 
 - Convierte `image/heic` y `image/heif` bajo demanda con `heic2any`.
 - Pre-redimensiona a lado mayor máximo `800 px`, elimina el fondo con `@imgly/background-removal`, compone en lienzo `800×800` sobre `#FFFFFF` con padding 8–10 %, normaliza brillo/contraste y exporta WebP calidad `0.75`.
 - Sube el binario mediante `PUT /api/r2/object/:itemId` al bucket privado R2 vía Worker, invoca `/api/ai/analyze-garment` (Fase 3) y crea `draft_pending_review` (incluso con campos vacíos si la IA falla).
-- Ofrece revisión rápida tipo cartas deslizables (*Tinder*) en móvil y tabla editable por lotes en escritorio.
+- Integra la revisión rápida inline directamente en la pantalla de ingesta justo debajo del indicador de progreso, mostrando cada prenda procesada en tiempo real (tarjetas editables en móvil y tabla editable en escritorio) sin requerir un menú separado.
 
 ### Lo que no hace
 - Nunca pasa una prenda a `active` sin confirmación explícita del usuario.
@@ -38,7 +38,7 @@ Gestiona la captura individual o por lotes de prendas, el pipeline determinista 
 
 ### CT-02: Cola secuencial por lotes (`BatchIngestQueue`)
 - **Símbolo / Archivo:** `src/features/ingest/engine/batchQueue.ts`
-- **Firma esperada:** `enqueueFiles(files: File[], onProgress) -> Promise<BatchIngestSummary>`
+- **Firma esperada:** `enqueueFiles(files: File[]) -> Promise<BatchIngestSummary>` con callbacks opcionales `onProgress` y `onDraftCreated(draft: WardrobeItem)` en `BatchIngestAdapters`.
 
 ### CT-03: Flujo de revisión rápida (`ReviewDraftActions`)
 - **Símbolo / Archivo:** `src/features/ingest/services/reviewService.ts`
@@ -53,6 +53,7 @@ Gestiona la captura individual o por lotes de prendas, el pipeline determinista 
 - **BR-INGEST-03** `[CRITICAL]`: Si `/api/ai/analyze-garment` falla o agota cuota, la imagen igualmente se sube a R2 y se crea el documento `draft_pending_review` con campos vacíos editables.
 - **BR-INGEST-04** `[CRITICAL]`: Ninguna prenda pasa a `active` sin aprobación explícita del usuario; descartar un borrador elimina tanto el documento de Firestore como el objeto `.webp` en R2.
 - **BR-INGEST-05** `[WARNING]`: `heic2any` se carga dinámicamente bajo demanda solo cuando el archivo es `image/heic` o `image/heif`.
+- **BR-INGEST-06** `[WARNING]`: Los borradores `draft_pending_review` se muestran y editan inline en `IngestPage` justo debajo del indicador de progreso, apareciendo progresivamente en tiempo real conforme finaliza cada imagen sin exigir navegación a un menú separado de revisión rápida.
 
 ---
 
@@ -80,3 +81,4 @@ sequenceDiagram
 | CT-01 | `ImagePipelineEngine` | `src/features/ingest/engine/imagePipeline.ts` | `tests/unit/ingest/image_pipeline.test.ts` |
 | CT-02 | `BatchIngestQueue` | `src/features/ingest/engine/batchQueue.ts` | `tests/unit/ingest/batch_queue.test.ts` |
 | CT-03 | `ReviewDraftActions` | `src/features/ingest/services/reviewService.ts` | `tests/unit/ingest/review_service.test.ts` |
+| UI Ingesta + Revisión inline | `IngestPage` | `src/features/ingest/pages/IngestPage.tsx` | `tests/unit/ingest/batch_queue.test.ts` |

@@ -64,6 +64,7 @@ export interface BatchIngestAdapters {
   uploadToR2: (itemId: string, webpBlob: Blob) => Promise<UploadR2Result>;
   analyzeGarment?: (itemId: string) => Promise<GarmentAiSuggestion>;
   saveDraftItem: (draft: WardrobeItem) => Promise<void>;
+  onDraftCreated?: (draft: WardrobeItem) => void;
   onProgress?: (progress: BatchItemProgress) => void;
 }
 
@@ -168,6 +169,7 @@ export class BatchIngestQueue {
         });
         const draft = buildEmptyDraftItem(this.adapters.ownerId, upload, suggestion);
         await this.adapters.saveDraftItem(draft);
+        this.adapters.onDraftCreated?.(draft);
 
         createdItemIds.push(itemId);
         this.adapters.onProgress?.({
