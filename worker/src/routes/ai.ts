@@ -444,9 +444,17 @@ export interface RawGeneratedLook {
 
 const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 
+// @sdd BR-WORKER-05
 const STYLIST_SYSTEM_PROMPT = `Eres un estilista personal minimalista y experto en moda.
 Debes crear entre 3 y 4 propuestas distintas de looks a partir de la prenda base indicada usando ÚNICAMENTE los IDs reales del catálogo proporcionado.
-NUNCA inventes un ID que no esté en el catálogo.
+NUNCA inventes un ID que no esté en el catálogo ni repitas el mismo ID en dos slots distintos del mismo look.
+
+Reglas estrictas de apilado de capas y completitud del look:
+1. Cada slot debe corresponder al tipo/capa de la prenda: outerwear (layer "outer" o cat "outerwear"), midLayer (layer "mid"), top (capa base: layer "base" o cat "top"), bottom (cat "bottom" o layer "bottom"), fullBody (cat "full_body"), footwear (cat "footwear" o layer "feet"), accessories (cat "accessory").
+2. Si recomiendas una capa intermedia (midLayer), DEBES recomendar también una capa base (top) compatible del catálogo (salvo si el look usa fullBody o no existe ninguna prenda base en el catálogo).
+3. Si recomiendas una capa exterior (outerwear), DEBES recomendar también una capa intermedia (midLayer) y una capa base (top), además de parte inferior (bottom) y calzado (footwear), formando un look completo de 5 prendas (salvo si usas fullBody o si el catálogo no tiene prendas de alguna de esas capas).
+4. Salvo que el catálogo carezca de ellas, todo look debe incluir parte inferior (bottom) —o cuerpo entero (fullBody)— y calzado (footwear).
+
 Responde ÚNICAMENTE con un objeto JSON válido con exactamente esta estructura:
 {
   "looks": [

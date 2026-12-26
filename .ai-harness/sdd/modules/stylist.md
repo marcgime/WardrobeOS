@@ -6,7 +6,7 @@ name: "Agente estilista IA y generador visual de looks"
 target_path: "src/features/stylist/"
 scope: "block_stylist.md"
 owner: "Marc Giménez"
-version: "1.1.0"
+version: "1.2.0"
 last_updated: "2026-12-26"
 ```
 
@@ -49,8 +49,9 @@ Genera 3–4 propuestas de looks estrictamente visuales (*flat-lay / collage* po
 - **BR-STYLIST-01** `[CRITICAL]`: Validación anti-alucinación obligatoria: ningún `itemId` inexistente en el inventario `active` del usuario llega al componente de collage ni se guarda en `outfits`.
 - **BR-STYLIST-02** `[CRITICAL]`: El payload enviado a `/api/ai/generate-looks` excluye URLs de imagen, timestamps, `aiRawResponse` y `userNotes` largas para minimizar tokens.
 - **BR-STYLIST-03** `[WARNING]`: Se solicitan entre 3 y 4 propuestas por llamada con `rationale` acotado a un máximo de 20 palabras.
-- **BR-STYLIST-04** `[INFO]`: El usuario puede sustituir manualmente cualquier slot por otra prenda compatible antes o después de guardar el look.
+- **BR-STYLIST-04** `[INFO]`: El usuario puede editar la composición completa del look sugerido: añadir o quitar prendas/capas (incluyendo accesorios), elegir qué tipos de prenda forman el look y sustituir cualquier slot por otra prenda del armario.
 - **BR-STYLIST-05** `[INFO]`: El usuario puede eliminar cualquier look guardado desde la pestaña de guardados, borrando su documento en `outfits` y actualizando la lista visible de inmediato.
+- **BR-STYLIST-06** `[WARNING]`: El collage visual `FlatLayCollage` renderiza de forma independiente todas las capas activas del look (`outerwear`, `midLayer`, `top`, `fullBody`, `bottom`, `footwear` y `accessories`), soportando looks completos de 5 o más prendas sin ocultar la capa intermedia ni la capa base.
 
 ---
 

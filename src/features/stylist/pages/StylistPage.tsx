@@ -3,10 +3,10 @@ import { useSearchParams } from "react-router-dom";
 import { Sparkles, Loader2 } from "lucide-react";
 import { getFirebaseAuth, getFirebaseDb } from "@/core/firebase/firebaseApp";
 import { WorkerApiClient } from "@/core/api/workerClient";
-import type { Outfit, UserProfile, WardrobeItem } from "@/core/types/domain";
+import type { Outfit, OutfitSlots, UserProfile, WardrobeItem } from "@/core/types/domain";
 import type { RawLookCandidate, SanitizedLookProposal } from "../engine/lookSanitizer";
 import { createFirestoreStylistAdapter, StylistService } from "../services/stylistService";
-import { FlatLayCollage, type EditableSingleSlotKey } from "../components/FlatLayCollage";
+import { FlatLayCollage } from "../components/FlatLayCollage";
 
 interface StylistPageProps {
   profile: UserProfile;
@@ -111,15 +111,9 @@ export function StylistPage({ profile }: StylistPageProps) {
     }
   };
 
-  const handleReplaceSlot = (
-    lookIdx: number,
-    slotKey: EditableSingleSlotKey,
-    newItemId: string | null
-  ) => {
+  const handleUpdateLookSlots = (lookIdx: number, nextSlots: OutfitSlots) => {
     setLooks((prev) =>
-      prev.map((look, idx) =>
-        idx === lookIdx ? { ...look, slots: { ...look.slots, [slotKey]: newItemId } } : look
-      )
+      prev.map((look, idx) => (idx === lookIdx ? { ...look, slots: nextSlots } : look))
     );
   };
 
@@ -288,7 +282,7 @@ export function StylistPage({ profile }: StylistPageProps) {
           </div>
 
           {looks.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {looks.map((look, idx) => (
                 <FlatLayCollage
                   key={`${look.title}-${idx}`}
@@ -298,7 +292,7 @@ export function StylistPage({ profile }: StylistPageProps) {
                   itemsById={itemsById}
                   activeItems={activeItems}
                   client={workerClient}
-                  onReplaceSlot={(slotKey, newId) => handleReplaceSlot(idx, slotKey, newId)}
+                  onUpdateSlots={(nextSlots) => handleUpdateLookSlots(idx, nextSlots)}
                   onSave={() => void handleSaveLook(idx)}
                   saved={Boolean(savedOutfitIdsByLook[idx])}
                 />
@@ -316,7 +310,7 @@ export function StylistPage({ profile }: StylistPageProps) {
           Todavía no has guardado ningún look favorito.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {savedOutfits.map((outfit) => (
             <FlatLayCollage
               key={outfit.outfitId}

@@ -6,7 +6,7 @@ name: "Proxy seguro en Cloudflare Workers"
 target_path: "worker/src/"
 scope: "block_worker.md"
 owner: "Marc Giménez"
-version: "1.0.0"
+version: "1.1.0"
 last_updated: "2026-12-26"
 ```
 
@@ -52,6 +52,7 @@ Actúa como frontera de seguridad *serverless* entre la PWA y los servicios priv
 - **BR-WORKER-02** `[CRITICAL]`: Las operaciones sobre R2 aplican estrictamente el prefijo `/{uid}/{itemId}.webp` derivado del token verificado; prohibido firmar o borrar rutas fuera de ese prefijo.
 - **BR-WORKER-03** `[CRITICAL]`: Las claves `DEEPSEEK_API_KEY`, `VISION_API_KEY` y credenciales R2 se leen únicamente de `env` (Cloudflare Workers Secrets).
 - **BR-WORKER-04** `[WARNING]`: Las respuestas de Gemini y DeepSeek se fuerzan a JSON estricto y se validan antes de enviarse al frontend.
+- **BR-WORKER-05** `[WARNING]`: El prompt del estilista (`/api/ai/generate-looks`) exige coherencia de capas: si incluye `midLayer`, incluye también `top` (capa base); si incluye `outerwear`, incluye `midLayer`, `top`, `bottom` y `footwear` (5 prendas, salvo `fullBody` o ausencia en catálogo), sin repetir `itemId`.
 
 ---
 

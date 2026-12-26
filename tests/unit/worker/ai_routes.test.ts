@@ -385,6 +385,15 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(res.status).toBe(200);
     const json = (await res.json()) as { looks: Array<{ title: string }> };
     expect(json.looks[0].title).toBe("Minimalista urbano");
+
+    const [, deepseekInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const deepseekBody = JSON.parse(String(deepseekInit.body)) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const systemPrompt = deepseekBody.messages.find((m) => m.role === "system")?.content ?? "";
+    expect(systemPrompt).toContain("midLayer");
+    expect(systemPrompt).toContain("outerwear");
+    expect(systemPrompt).toContain("5 prendas");
   });
 
   it("permite refrescar tendencias manualmente en /api/admin/refresh-trends", async () => {
