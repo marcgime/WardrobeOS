@@ -2,10 +2,45 @@ import { buildGarmentR2Key, isValidItemId } from "./r2";
 import type { AuthorizedUser, WorkerEnv } from "../types";
 
 const GEMINI_VISION_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash"
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest"
 ] as const;
+
+const EXCLUDED_MODEL_KEYWORDS = ["tts", "audio", "embedding", "live", "image", "robotics"];
+
+async function discoverGeminiFlashModels(
+  apiKey: string,
+  fetchImpl: typeof fetch
+): Promise<string[]> {
+  try {
+    const res = await fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { method: "GET" }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const candidates = (data.models ?? [])
+      .filter((m) => {
+        const name = (m.name ?? "").toLowerCase();
+        const methods = m.supportedGenerationMethods ?? [];
+        return (
+          name.includes("gemini") &&
+          name.includes("flash") &&
+          methods.includes("generateContent") &&
+          !EXCLUDED_MODEL_KEYWORDS.some((kw) => name.includes(kw))
+        );
+      })
+      .map((m) => (m.name ?? "").replace(/^models\//, ""))
+      .filter(Boolean);
+    return candidates.sort((a, b) => b.localeCompare(a));
+  } catch {
+    return [];
+  }
+}
 
 const VALID_CATEGORIES = new Set([
   "outerwear",
@@ -215,20 +250,12 @@ export async function handleAnalyzeGarment(
   const fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
   let lastStatus = 502;
   let lastUpstreamDetail = "";
+  let allReturned404 = true;
 
-  const callGeminiModel = async (model: string, includeThinkingBudget: boolean) => {
+  const callGeminiModel = async (model: string) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       visionApiKey
     )}`;
-
-    const generationConfig: Record<string, unknown> = {
-      responseMimeType: "application/json",
-      temperature: 0.1
-    };
-    if (includeThinkingBudget && model.startsWith("gemini-2.5")) {
-      // Desactiva el modo pensamiento para evitar partes `thought: true` y reducir latencia
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
 
     return fetchImpl(endpoint, {
       method: "POST",
@@ -251,60 +278,82 @@ export async function handleAnalyzeGarment(
             ]
           }
         ],
-        generationConfig
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.1
+        }
       })
     });
   };
 
-  for (const model of GEMINI_VISION_MODELS) {
-    let geminiRes = await callGeminiModel(model, true);
+  const tryModels = async (models: ReadonlyArray<string>): Promise<Response | null> => {
+    for (const model of models) {
+      const geminiRes = await callGeminiModel(model);
 
-    if (geminiRes.status === 400 && model.startsWith("gemini-2.5")) {
-      // Reintenta sin thinkingConfig por si el endpoint/modelo rechaza ese parámetro
-      geminiRes = await callGeminiModel(model, false);
-    }
+      if (!geminiRes.ok) {
+        lastStatus = geminiRes.status;
+        if (geminiRes.status !== 404) {
+          allReturned404 = false;
+        }
+        try {
+          const errBody = (await geminiRes.json()) as { error?: { message?: string } };
+          lastUpstreamDetail = errBody.error?.message ?? "";
+        } catch {
+          lastUpstreamDetail = "";
+        }
+        // Reintenta con el siguiente modelo gratuito ante 404/429/5xx
+        if (geminiRes.status === 404 || geminiRes.status === 429 || geminiRes.status >= 500) {
+          continue;
+        }
+        return jsonResponse(
+          {
+            error: "VISION_UPSTREAM_ERROR",
+            message: lastUpstreamDetail
+              ? `Gemini API (${geminiRes.status}): ${lastUpstreamDetail}`
+              : `Gemini API respondió con estado HTTP ${geminiRes.status}.`
+          },
+          502,
+          corsHeaders
+        );
+      }
 
-    if (!geminiRes.ok) {
-      lastStatus = geminiRes.status;
+      allReturned404 = false;
       try {
-        const errBody = (await geminiRes.json()) as { error?: { message?: string } };
-        lastUpstreamDetail = errBody.error?.message ?? "";
+        const geminiJson = (await geminiRes.json()) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          }>;
+        };
+        const parts = geminiJson.candidates?.[0]?.content?.parts ?? [];
+        const rawText =
+          parts.find((part) => !part.thought && typeof part.text === "string" && part.text.trim() !== "")
+            ?.text ??
+          parts.find((part) => typeof part.text === "string")?.text ??
+          "";
+        const attributes = parseAndSanitizeVisionResponse(rawText);
+        return jsonResponse({ attributes, rawText }, 200, corsHeaders);
       } catch {
-        lastUpstreamDetail = "";
+        lastStatus = 502;
+        lastUpstreamDetail = "La respuesta de Gemini no contiene un JSON válido.";
       }
-      // Reintenta con el siguiente modelo gratuito ante 404/429/5xx
-      if (geminiRes.status === 404 || geminiRes.status === 429 || geminiRes.status >= 500) {
-        continue;
-      }
-      return jsonResponse(
-        {
-          error: "VISION_UPSTREAM_ERROR",
-          message: lastUpstreamDetail
-            ? `Gemini API (${geminiRes.status}): ${lastUpstreamDetail}`
-            : `Gemini API respondió con estado HTTP ${geminiRes.status}.`
-        },
-        502,
-        corsHeaders
-      );
     }
+    return null;
+  };
 
-    try {
-      const geminiJson = (await geminiRes.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-        }>;
-      };
-      const parts = geminiJson.candidates?.[0]?.content?.parts ?? [];
-      const rawText =
-        parts.find((part) => !part.thought && typeof part.text === "string" && part.text.trim() !== "")
-          ?.text ??
-        parts.find((part) => typeof part.text === "string")?.text ??
-        "";
-      const attributes = parseAndSanitizeVisionResponse(rawText);
-      return jsonResponse({ attributes, rawText }, 200, corsHeaders);
-    } catch {
-      lastStatus = 502;
-      lastUpstreamDetail = "La respuesta de Gemini no contiene un JSON válido.";
+  const primaryResponse = await tryModels(GEMINI_VISION_MODELS);
+  if (primaryResponse) {
+    return primaryResponse;
+  }
+
+  if (allReturned404) {
+    const discovered = (await discoverGeminiFlashModels(visionApiKey, fetchImpl)).filter(
+      (m) => !(GEMINI_VISION_MODELS as ReadonlyArray<string>).includes(m)
+    );
+    if (discovered.length > 0) {
+      const discoveredResponse = await tryModels(discovered.slice(0, 3));
+      if (discoveredResponse) {
+        return discoveredResponse;
+      }
     }
   }
 

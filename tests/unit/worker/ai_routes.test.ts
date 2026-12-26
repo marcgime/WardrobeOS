@@ -189,16 +189,23 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(json.attributes.primaryColor).toBe("negro");
   });
 
-  it("reintenta sin thinkingConfig si gemini-2.5-flash devuelve 400", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { message: "Unknown name thinkingConfig" } }), {
-          status: 400
-        })
-      )
-      .mockResolvedValueOnce(
-        new Response(
+  it("autodescubre un modelo Flash disponible vía /v1beta/models si todos los estáticos devuelven 404", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/v1beta/models?")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: "models/gemini-4.0-flash",
+                supportedGenerationMethods: ["generateContent"]
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("gemini-4.0-flash:generateContent")) {
+        return new Response(
           JSON.stringify({
             candidates: [
               {
@@ -224,8 +231,12 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
             ]
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      );
+        );
+      }
+      return new Response(JSON.stringify({ error: { message: "Model retired" } }), {
+        status: 404
+      });
+    });
 
     const env: WorkerEnv = {
       FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
@@ -241,7 +252,6 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
 
     const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
     expect(res.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
     const json = (await res.json()) as {
       attributes: { category: string; primaryColor: string };
     };
