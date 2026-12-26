@@ -43,7 +43,7 @@ export function ReviewPage({ profile }: ReviewPageProps) {
   const workerClient = useMemo(
     () =>
       new WorkerApiClient({
-        baseUrl: import.meta.env.VITE_WORKER_URL ?? "http://localhost:8787",
+        baseUrl: import.meta.env.VITE_WORKER_URL ?? "",
         getIdToken: async () => {
           const user = getFirebaseAuth().currentUser;
           return user ? user.getIdToken() : null;

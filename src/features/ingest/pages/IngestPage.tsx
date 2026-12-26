@@ -31,7 +31,7 @@ export function IngestPage({ profile }: IngestPageProps) {
     setIsRunning(true);
     setSummary(null);
 
-    const workerBaseUrl = import.meta.env.VITE_WORKER_URL ?? "http://localhost:8787";
+    const workerBaseUrl = import.meta.env.VITE_WORKER_URL ?? "";
     const client = new WorkerApiClient({
       baseUrl: workerBaseUrl,
       getIdToken: async () => {

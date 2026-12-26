@@ -22,12 +22,17 @@ export interface R2BucketBinding {
   delete(key: string): Promise<void>;
 }
 
+export interface StaticAssetsBinding {
+  fetch(request: Request): Promise<Response>;
+}
+
 export interface WorkerEnv {
   FIREBASE_PROJECT_ID: string;
   ALLOWED_ORIGINS?: string;
   DEEPSEEK_API_KEY?: string;
   VISION_API_KEY?: string;
   WARDROBE_BUCKET?: R2BucketBinding;
+  ASSETS?: StaticAssetsBinding;
 }
 
 export interface AuthorizedUser {

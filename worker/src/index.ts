@@ -63,6 +63,13 @@ export async function handleWorkerRequest(
   const method = request.method.toUpperCase();
   const routeKey = `${method} ${url.pathname}`;
 
+  if (!url.pathname.startsWith("/api/")) {
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+    return jsonResponse({ error: "NOT_FOUND", message: "Ruta no encontrada." }, 404, corsHeaders);
+  }
+
   if (routeKey === "GET /api/health") {
     return jsonResponse({ status: "ok", service: "wardrobe-os-worker" }, 200, corsHeaders);
   }

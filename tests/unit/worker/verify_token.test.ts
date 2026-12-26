@@ -167,4 +167,24 @@ describe("MOD-worker: verifyAuthorizedUser y enrutador protegido", () => {
 
     expect(res.status).toBe(501);
   });
+
+  it("delega las rutas no-/api/* al binding ASSETS (PWA Static Assets)", async () => {
+    const res = await handleWorkerRequest(
+      new Request("https://wardrobe-os.workers.dev/wardrobe", { method: "GET" }),
+      {
+        ...env,
+        ASSETS: {
+          async fetch() {
+            return new Response("<html>WardrobeOS</html>", {
+              status: 200,
+              headers: { "Content-Type": "text/html" }
+            });
+          }
+        }
+      }
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("WardrobeOS");
+  });
 });
