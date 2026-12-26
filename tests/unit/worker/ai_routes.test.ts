@@ -129,6 +129,66 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(res.status).toBe(429);
   });
 
+  it("ignora partes thought de gemini-2.5-flash y usa fallback gratuito a gemini-2.0-flash si falla el primario", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Model overloaded" } }), { status: 503 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { thought: true, text: "Analizando la zapatilla..." },
+                    {
+                      text: JSON.stringify({
+                        category: "footwear",
+                        subcategory: "zapatilla",
+                        layer: "feet",
+                        primaryColor: "negro",
+                        secondaryColors: ["blanco"],
+                        fit: "regular",
+                        material: "cuero",
+                        seasons: ["spring", "autumn"],
+                        styleTags: ["casual"],
+                        pattern: "solid"
+                      })
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      VISION_API_KEY: "test-gemini-key",
+      WARDROBE_BUCKET: mockBucketWithWebp(`uid-1/${VALID_UUID}.webp`)
+    };
+
+    const req = new Request("https://worker.test/api/ai/analyze-garment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: VALID_UUID })
+    });
+
+    const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const json = (await res.json()) as {
+      attributes: { category: string; subcategory: string; primaryColor: string };
+    };
+    expect(json.attributes.category).toBe("footwear");
+    expect(json.attributes.subcategory).toBe("zapatilla");
+    expect(json.attributes.primaryColor).toBe("negro");
+  });
+
   it("genera 3-4 looks en JSON estricto llamando a DeepSeek", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

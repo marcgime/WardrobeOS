@@ -6,6 +6,7 @@ export {
   computeScaledDimensions,
   computeSquarePlacement,
   isHeicFile,
+  preloadBackgroundRemoval,
   processGarmentImage,
   type ImagePipelineDeps,
   type ProcessedGarmentBlob

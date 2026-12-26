@@ -68,4 +68,22 @@ describe("MOD-ingest: ImagePipelineEngine", () => {
     expect(convertHeic).toHaveBeenCalledTimes(1);
     expect(heicResult.convertedFromHeic).toBe(true);
   });
+
+  it("omite removeBackground cuando skipBackgroundRemoval es true (modo rápido a coste 0)", async () => {
+    const preResizeToMaxSide = vi.fn(async (b: Blob) => b);
+    const removeBackground = vi.fn(async (b: Blob) => b);
+    const composeStandardCanvas = vi.fn(async () => new Blob(["webp"], { type: "image/webp" }));
+
+    const jpgFile = new File(["jpg"], "zapatilla.jpg", { type: "image/jpeg" });
+    const result = await processGarmentImage(jpgFile, {
+      skipBackgroundRemoval: true,
+      preResizeToMaxSide,
+      removeBackground,
+      composeStandardCanvas
+    });
+
+    expect(removeBackground).not.toHaveBeenCalled();
+    expect(composeStandardCanvas).toHaveBeenCalledTimes(1);
+    expect(result.mimeType).toBe("image/webp");
+  });
 });

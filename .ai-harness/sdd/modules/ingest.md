@@ -54,6 +54,7 @@ Gestiona la captura individual o por lotes de prendas, el pipeline determinista 
 - **BR-INGEST-04** `[CRITICAL]`: Ninguna prenda pasa a `active` sin aprobación explícita del usuario; descartar un borrador elimina tanto el documento de Firestore como el objeto `.webp` en R2.
 - **BR-INGEST-05** `[WARNING]`: `heic2any` se carga dinámicamente bajo demanda solo cuando el archivo es `image/heic` o `image/heif`.
 - **BR-INGEST-06** `[WARNING]`: Los borradores `draft_pending_review` se muestran y editan inline en `IngestPage` justo debajo del indicador de progreso, apareciendo progresivamente en tiempo real conforme finaliza cada imagen sin exigir navegación a un menú separado de revisión rápida.
+- **BR-INGEST-07** `[INFO]`: El recorte de fondo en cliente usa el modelo cuantizado ligero `isnet_quint8` con aceleración WebGPU (fallback automático a CPU), precarga diferida en `IngestPage` y opción desactivable por el usuario para subidas rápidas a coste 0 €.
 
 ---
 

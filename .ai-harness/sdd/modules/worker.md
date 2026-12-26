@@ -20,7 +20,7 @@ Actúa como frontera de seguridad *serverless* entre la PWA y los servicios priv
 - Verifica el JWT de Firebase enviado en `Authorization: Bearer <token>` y comprueba `status == "approved"` (y `role == "admin"` en `/api/admin/*`).
 - Gestiona CORS estricto para Cloudflare Pages y desarrollo local.
 - Gestiona subida (`PUT /api/r2/object/:itemId`), lectura privada (`GET /api/r2/object/:itemId`) y borrado (`DELETE /api/r2/object/:itemId`) mediante R2 Binding (`env.WARDROBE_BUCKET`) exclusivamente bajo el prefijo `/{uid}/{itemId}.webp`.
-- Orquesta `POST /api/ai/analyze-garment` con Gemini API *Free Tier* (`gemini-2.5-flash`) devolviendo JSON estricto compatible con `items`.
+- Orquesta `POST /api/ai/analyze-garment` con Gemini API *Free Tier* (`gemini-2.5-flash` con `thinkingBudget: 0` y respaldo gratuito `gemini-2.0-flash`) devolviendo JSON estricto compatible con `items`.
 - Orquesta `POST /api/ai/generate-looks` con DeepSeek (`deepseek-chat`) en JSON estricto, inyectando `trends/current_season` cuando `mode == "trends"`.
 - Expone `POST /api/admin/refresh-trends` para actualizar `trends/current_season` (solo `admin`).
 

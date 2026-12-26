@@ -18,6 +18,7 @@ import {
   type GarmentAiSuggestion,
   type UploadR2Result
 } from "../engine/batchQueue";
+import { preloadBackgroundRemoval, processGarmentImage } from "../engine/imagePipeline";
 import {
   ReviewDraftActions,
   createFirestoreReviewAdapter,
@@ -29,17 +30,30 @@ interface IngestPageProps {
   profile: UserProfile;
 }
 
-const CATEGORIES: ReadonlyArray<ItemCategory> = [
-  "outerwear",
-  "top",
-  "bottom",
-  "full_body",
-  "footwear",
-  "accessory"
+const CATEGORIES: ReadonlyArray<{ value: ItemCategory; label: string }> = [
+  { value: "outerwear", label: "Abrigos" },
+  { value: "top", label: "Partes de arriba" },
+  { value: "bottom", label: "Partes de abajo" },
+  { value: "full_body", label: "Cuerpo entero" },
+  { value: "footwear", label: "Calzado" },
+  { value: "accessory", label: "Accesorios" }
 ];
 
-const LAYERS: ReadonlyArray<ItemLayer> = ["base", "mid", "outer", "bottom", "feet", "accessory"];
-const SEASONS: ReadonlyArray<ItemSeason> = ["spring", "summer", "autumn", "winter"];
+const LAYERS: ReadonlyArray<{ value: ItemLayer; label: string }> = [
+  { value: "base", label: "Base" },
+  { value: "mid", label: "Intermedia" },
+  { value: "outer", label: "Exterior" },
+  { value: "bottom", label: "Inferior" },
+  { value: "feet", label: "Calzado" },
+  { value: "accessory", label: "Accesorio" }
+];
+
+const SEASONS: ReadonlyArray<{ value: ItemSeason; label: string }> = [
+  { value: "spring", label: "Primavera" },
+  { value: "summer", label: "Verano" },
+  { value: "autumn", label: "Otoño" },
+  { value: "winter", label: "Invierno" }
+];
 
 const STAGE_LABELS: Record<BatchItemStage, string> = {
   queued: "En cola…",
@@ -56,6 +70,7 @@ export function IngestPage({ profile }: IngestPageProps) {
   const singleInputRef = useRef<HTMLInputElement | null>(null);
   const batchInputRef = useRef<HTMLInputElement | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [removeBgEnabled, setRemoveBgEnabled] = useState(true);
   const [progress, setProgress] = useState<BatchItemProgress | null>(null);
   const [summary, setSummary] = useState<BatchIngestSummary | null>(null);
 
@@ -115,6 +130,12 @@ export function IngestPage({ profile }: IngestPageProps) {
       active = false;
     };
   }, [profile.uid, reviewActions]);
+
+  useEffect(() => {
+    if (removeBgEnabled) {
+      void preloadBackgroundRemoval();
+    }
+  }, [removeBgEnabled]);
 
   const getDraftValue = (item: WardrobeItem): WardrobeItem => ({
     ...item,
@@ -176,6 +197,8 @@ export function IngestPage({ profile }: IngestPageProps) {
 
     const queue = new BatchIngestQueue({
       ownerId: profile.uid,
+      processImage: (file) =>
+        processGarmentImage(file, { skipBackgroundRemoval: !removeBgEnabled }),
       uploadToR2: async (itemId, webpBlob) => {
         const res = await workerClient.uploadBinary<UploadR2Result>(
           `/api/r2/object/${itemId}`,
@@ -259,6 +282,26 @@ export function IngestPage({ profile }: IngestPageProps) {
         </button>
       </div>
 
+      <div className="rounded-lg border border-border-subtle bg-surface-base px-4 py-3 flex items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium text-ink-primary">Recortar fondo automáticamente</p>
+          <p className="text-xs text-ink-secondary">
+            Usa el modelo ligero en tu dispositivo. Desactívalo para subir fotos al instante sin
+            recortar el fondo.
+          </p>
+        </div>
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-ink-primary shrink-0 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={removeBgEnabled}
+            disabled={isRunning}
+            onChange={(e) => setRemoveBgEnabled(e.target.checked)}
+            className="h-4 w-4 rounded border-border-strong accent-accent"
+          />
+          <span>{removeBgEnabled ? "Activado" : "Rápido"}</span>
+        </label>
+      </div>
+
       <input
         ref={singleInputRef}
         type="file"
@@ -306,10 +349,17 @@ export function IngestPage({ profile }: IngestPageProps) {
             revisar abajo.
           </p>
           {summary.aiFallbackCount > 0 ? (
-            <p className="text-xs text-status-warning">
-              {summary.aiFallbackCount} prendas se guardaron sin etiquetas IA (puedes completarlas
-              directamente abajo).
-            </p>
+            <div className="space-y-1 text-xs text-status-warning">
+              <p>
+                {summary.aiFallbackCount} prendas se guardaron sin etiquetas IA (puedes completarlas
+                directamente abajo).
+              </p>
+              {summary.aiFallbackReasons.length > 0 ? (
+                <p className="text-ink-secondary">
+                  Motivo: {summary.aiFallbackReasons.join(" · ")}
+                </p>
+              ) : null}
+            </div>
           ) : null}
           {summary.errors.length > 0 ? (
             <ul className="space-y-1 text-xs text-status-error">
@@ -381,8 +431,8 @@ export function IngestPage({ profile }: IngestPageProps) {
                         className="rounded-md border border-border-subtle bg-surface-canvas px-2 py-1.5 text-xs text-ink-primary"
                       >
                         {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
+                          <option key={c.value} value={c.value}>
+                            {c.label}
                           </option>
                         ))}
                       </select>
@@ -396,8 +446,8 @@ export function IngestPage({ profile }: IngestPageProps) {
                         className="rounded-md border border-border-subtle bg-surface-canvas px-2 py-1.5 text-xs text-ink-primary"
                       >
                         {LAYERS.map((l) => (
-                          <option key={l} value={l}>
-                            {l}
+                          <option key={l.value} value={l.value}>
+                            {l.label}
                           </option>
                         ))}
                       </select>
@@ -423,15 +473,15 @@ export function IngestPage({ profile }: IngestPageProps) {
 
                     <div className="flex flex-wrap gap-1.5">
                       {SEASONS.map((season) => {
-                        const selected = item.seasons.includes(season);
+                        const selected = item.seasons.includes(season.value);
                         return (
                           <button
-                            key={season}
+                            key={season.value}
                             type="button"
                             onClick={() => {
                               const next = selected
-                                ? item.seasons.filter((s) => s !== season)
-                                : [...item.seasons, season];
+                                ? item.seasons.filter((s) => s !== season.value)
+                                : [...item.seasons, season.value];
                               patchDraft(item.itemId, { seasons: next });
                             }}
                             className={[
@@ -441,7 +491,7 @@ export function IngestPage({ profile }: IngestPageProps) {
                                 : "bg-surface-canvas text-ink-secondary border-border-subtle"
                             ].join(" ")}
                           >
-                            {season}
+                            {season.label}
                           </button>
                         );
                       })}
@@ -510,8 +560,8 @@ export function IngestPage({ profile }: IngestPageProps) {
                             className="rounded-md border border-border-subtle bg-surface-canvas px-2 py-1 text-xs"
                           >
                             {CATEGORIES.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
+                              <option key={c.value} value={c.value}>
+                                {c.label}
                               </option>
                             ))}
                           </select>
@@ -538,8 +588,8 @@ export function IngestPage({ profile }: IngestPageProps) {
                             className="rounded-md border border-border-subtle bg-surface-canvas px-2 py-1 text-xs"
                           >
                             {LAYERS.map((l) => (
-                              <option key={l} value={l}>
-                                {l}
+                              <option key={l.value} value={l.value}>
+                                {l.label}
                               </option>
                             ))}
                           </select>
@@ -559,15 +609,15 @@ export function IngestPage({ profile }: IngestPageProps) {
                         <td className="p-3">
                           <div className="flex flex-wrap gap-1">
                             {SEASONS.map((season) => {
-                              const selected = item.seasons.includes(season);
+                              const selected = item.seasons.includes(season.value);
                               return (
                                 <button
-                                  key={season}
+                                  key={season.value}
                                   type="button"
                                   onClick={() => {
                                     const next = selected
-                                      ? item.seasons.filter((s) => s !== season)
-                                      : [...item.seasons, season];
+                                      ? item.seasons.filter((s) => s !== season.value)
+                                      : [...item.seasons, season.value];
                                     patchDraft(item.itemId, { seasons: next });
                                   }}
                                   className={[
@@ -577,7 +627,7 @@ export function IngestPage({ profile }: IngestPageProps) {
                                       : "bg-surface-canvas text-ink-secondary border-border-subtle"
                                   ].join(" ")}
                                 >
-                                  {season}
+                                  {season.label}
                                 </button>
                               );
                             })}

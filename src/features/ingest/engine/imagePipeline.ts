@@ -13,6 +13,7 @@ export interface ProcessedGarmentBlob {
 }
 
 export interface ImagePipelineDeps {
+  skipBackgroundRemoval?: boolean;
   convertHeic?: (file: Blob) => Promise<Blob>;
   preResizeToMaxSide?: (blob: Blob, maxSide: number) => Promise<Blob>;
   removeBackground?: (blob: Blob) => Promise<Blob>;
@@ -138,12 +139,60 @@ async function defaultPreResizeToMaxSide(
     throw new Error("Contexto 2D de canvas no disponible.");
   }
   ctx.drawImage(img, 0, 0, width, height);
-  return canvasToBlob(canvas, "image/png");
+  return canvasToBlob(canvas, "image/jpeg", 0.92);
+}
+
+let cachedBgDevice: "gpu" | "cpu" | null = null;
+let preloadPromise: Promise<void> | null = null;
+
+function getInitialBgDevice(): "gpu" | "cpu" {
+  if (cachedBgDevice) {
+    return cachedBgDevice;
+  }
+  const hasWebGpu = typeof navigator !== "undefined" && "gpu" in navigator;
+  return hasWebGpu ? "gpu" : "cpu";
+}
+
+// @sdd BR-INGEST-07
+export function preloadBackgroundRemoval(): Promise<void> {
+  if (!preloadPromise) {
+    preloadPromise = import("@imgly/background-removal")
+      .then(({ preload }) =>
+        preload({
+          model: "isnet_quint8",
+          device: getInitialBgDevice(),
+          output: { format: "image/webp", quality: 0.85 }
+        })
+      )
+      .catch(() => {
+        // Silencioso: si falla la precarga, se reintentará al procesar la primera foto
+      });
+  }
+  return preloadPromise;
 }
 
 async function defaultRemoveBackground(blob: Blob): Promise<Blob> {
   const { removeBackground } = await import("@imgly/background-removal");
-  return removeBackground(blob);
+  const device = getInitialBgDevice();
+  try {
+    const result = await removeBackground(blob, {
+      model: "isnet_quint8",
+      device,
+      output: { format: "image/webp", quality: 0.85 }
+    });
+    cachedBgDevice = device;
+    return result;
+  } catch (error) {
+    if (device === "gpu") {
+      cachedBgDevice = "cpu";
+      return removeBackground(blob, {
+        model: "isnet_quint8",
+        device: "cpu",
+        output: { format: "image/webp", quality: 0.85 }
+      });
+    }
+    throw error;
+  }
 }
 
 async function defaultComposeStandardCanvas(
@@ -200,7 +249,9 @@ export async function processGarmentImage(
     ((blob: Blob, maxSide: number) => defaultPreResizeToMaxSide(blob, maxSide, revokeObjectUrl))
   )(workingBlob, STANDARD_CANVAS_SIZE);
 
-  const cutoutBlob = await (deps.removeBackground ?? defaultRemoveBackground)(resizedBlob);
+  const cutoutBlob = deps.skipBackgroundRemoval
+    ? resizedBlob
+    : await (deps.removeBackground ?? defaultRemoveBackground)(resizedBlob);
 
   const finalWebp = await (
     deps.composeStandardCanvas ??
@@ -225,5 +276,6 @@ export const ImagePipelineEngine = {
   isHeicFile,
   computeScaledDimensions,
   computeSquarePlacement,
+  preloadBackgroundRemoval,
   processGarmentImage
 };

@@ -110,6 +110,7 @@ describe("MOD-ingest: BatchIngestQueue (cola secuencial anti-OOM)", () => {
     expect(summary.succeeded).toBe(1);
     expect(summary.failed).toBe(0);
     expect(summary.aiFallbackCount).toBe(1);
+    expect(summary.aiFallbackReasons).toEqual(["429 Quota exceeded"]);
     expect(saveDraftItem).toHaveBeenCalledWith(
       expect.objectContaining({
         status: "draft_pending_review",

@@ -1,7 +1,7 @@
 import { buildGarmentR2Key, isValidItemId } from "./r2";
 import type { AuthorizedUser, WorkerEnv } from "../types";
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_VISION_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
 
 const VALID_CATEGORIES = new Set([
   "outerwear",
@@ -63,10 +63,15 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed.startsWith("```")) {
-    return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  const unfenced = trimmed.startsWith("```")
+    ? trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim()
+    : trimmed;
+  const firstBrace = unfenced.indexOf("{");
+  const lastBrace = unfenced.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return unfenced.slice(firstBrace, lastBrace + 1);
   }
-  return trimmed;
+  return unfenced;
 }
 
 // @sdd BR-WORKER-04
@@ -203,39 +208,93 @@ export async function handleAnalyzeGarment(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-    env.VISION_API_KEY
-  )}`;
+  let lastStatus = 502;
+  let lastUpstreamDetail = "";
 
-  const geminiRes = await fetchImpl(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: VISION_SYSTEM_PROMPT }]
-      },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: "Cataloga esta prenda en el formato JSON solicitado." },
-            {
-              inlineData: {
-                mimeType: "image/webp",
-                data: base64Image
+  for (const model of GEMINI_VISION_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      env.VISION_API_KEY
+    )}`;
+
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: "application/json",
+      temperature: 0.1
+    };
+    if (model.startsWith("gemini-2.5")) {
+      // Desactiva el modo pensamiento para evitar partes `thought: true` y reducir latencia
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+
+    const geminiRes = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: VISION_SYSTEM_PROMPT }]
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: "Cataloga esta prenda en el formato JSON solicitado." },
+              {
+                inlineData: {
+                  mimeType: "image/webp",
+                  data: base64Image
+                }
               }
-            }
-          ]
-        }
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.1
-      }
-    })
-  });
+            ]
+          }
+        ],
+        generationConfig
+      })
+    });
 
-  if (geminiRes.status === 429) {
+    if (!geminiRes.ok) {
+      lastStatus = geminiRes.status;
+      try {
+        const errBody = (await geminiRes.json()) as { error?: { message?: string } };
+        lastUpstreamDetail = errBody.error?.message ?? "";
+      } catch {
+        lastUpstreamDetail = "";
+      }
+      // Reintenta con el modelo gratuito de respaldo ante 404/429/5xx
+      if (geminiRes.status === 404 || geminiRes.status === 429 || geminiRes.status >= 500) {
+        continue;
+      }
+      return jsonResponse(
+        {
+          error: "VISION_UPSTREAM_ERROR",
+          message: lastUpstreamDetail
+            ? `Gemini API (${geminiRes.status}): ${lastUpstreamDetail}`
+            : `Gemini API respondió con estado HTTP ${geminiRes.status}.`
+        },
+        502,
+        corsHeaders
+      );
+    }
+
+    try {
+      const geminiJson = (await geminiRes.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        }>;
+      };
+      const parts = geminiJson.candidates?.[0]?.content?.parts ?? [];
+      const rawText =
+        parts.find((part) => !part.thought && typeof part.text === "string" && part.text.trim() !== "")
+          ?.text ??
+        parts.find((part) => typeof part.text === "string")?.text ??
+        "";
+      const attributes = parseAndSanitizeVisionResponse(rawText);
+      return jsonResponse({ attributes, rawText }, 200, corsHeaders);
+    } catch {
+      lastStatus = 502;
+      lastUpstreamDetail = "La respuesta de Gemini no contiene un JSON válido.";
+    }
+  }
+
+  if (lastStatus === 429) {
     return jsonResponse(
       { error: "VISION_QUOTA_EXCEEDED", message: "Cuota de Gemini API temporalmente agotada." },
       429,
@@ -243,33 +302,16 @@ export async function handleAnalyzeGarment(
     );
   }
 
-  if (!geminiRes.ok) {
-    return jsonResponse(
-      {
-        error: "VISION_UPSTREAM_ERROR",
-        message: `Gemini API respondió con estado HTTP ${geminiRes.status}.`
-      },
-      502,
-      corsHeaders
-    );
-  }
-
-  try {
-    const geminiJson = (await geminiRes.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const rawText = geminiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    const attributes = parseAndSanitizeVisionResponse(rawText);
-    return jsonResponse({ attributes, rawText }, 200, corsHeaders);
-  } catch {
-    return jsonResponse(
-      { error: "VISION_INVALID_RESPONSE", message: "La respuesta de Gemini no es JSON válido." },
-      502,
-      corsHeaders
-    );
-  }
+  return jsonResponse(
+    {
+      error: "VISION_UPSTREAM_ERROR",
+      message: lastUpstreamDetail
+        ? `Gemini API (${lastStatus}): ${lastUpstreamDetail}`
+        : `Gemini API respondió con estado HTTP ${lastStatus}.`
+    },
+    502,
+    corsHeaders
+  );
 }
 
 export interface CompactCatalogEntry {

@@ -25,6 +25,7 @@ export interface BatchItemProgress {
   itemId: string;
   stage: BatchItemStage;
   aiFallback?: boolean;
+  aiErrorMessage?: string;
   errorMessage?: string;
 }
 
@@ -47,6 +48,7 @@ export interface BatchIngestSummary {
   succeeded: number;
   failed: number;
   aiFallbackCount: number;
+  aiFallbackReasons: string[];
   createdItemIds: string[];
   errors: Array<{ fileName: string; message: string }>;
 }
@@ -111,6 +113,7 @@ export class BatchIngestQueue {
 
     const createdItemIds: string[] = [];
     const errors: Array<{ fileName: string; message: string }> = [];
+    const aiFallbackReasons: string[] = [];
     let aiFallbackCount = 0;
     const total = files.length;
 
@@ -140,6 +143,7 @@ export class BatchIngestQueue {
 
         let suggestion: GarmentAiSuggestion | undefined;
         let aiFallback = false;
+        let aiErrorMessage: string | undefined;
 
         // @sdd BR-INGEST-03
         if (this.adapters.analyzeGarment) {
@@ -152,10 +156,17 @@ export class BatchIngestQueue {
           });
           try {
             suggestion = await this.adapters.analyzeGarment(itemId);
-          } catch {
+          } catch (aiErr) {
             // Resiliencia FM-004: si falla Gemini o se agota la cuota, se conserva el borrador vacío
             aiFallback = true;
             aiFallbackCount += 1;
+            aiErrorMessage =
+              aiErr instanceof Error
+                ? aiErr.message
+                : "No se pudo analizar la prenda con la IA de visión.";
+            if (!aiFallbackReasons.includes(aiErrorMessage)) {
+              aiFallbackReasons.push(aiErrorMessage);
+            }
           }
         }
 
@@ -165,7 +176,8 @@ export class BatchIngestQueue {
           fileName: file.name,
           itemId,
           stage: "saving",
-          aiFallback
+          aiFallback,
+          aiErrorMessage
         });
         const draft = buildEmptyDraftItem(this.adapters.ownerId, upload, suggestion);
         await this.adapters.saveDraftItem(draft);
@@ -178,7 +190,8 @@ export class BatchIngestQueue {
           fileName: file.name,
           itemId,
           stage: "done",
-          aiFallback
+          aiFallback,
+          aiErrorMessage
         });
       } catch (error) {
         const message =
@@ -200,6 +213,7 @@ export class BatchIngestQueue {
       succeeded: createdItemIds.length,
       failed: errors.length,
       aiFallbackCount,
+      aiFallbackReasons,
       createdItemIds,
       errors
     };
