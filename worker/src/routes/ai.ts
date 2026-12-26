@@ -2,11 +2,13 @@ import { buildGarmentR2Key, isValidItemId } from "./r2";
 import type { AuthorizedUser, WorkerEnv } from "../types";
 
 const GEMINI_VISION_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
   "gemini-3.6-flash",
-  "gemini-3.5-flash-lite",
   "gemini-flash-latest"
 ] as const;
+
+const DEFAULT_MODEL_TIMEOUT_MS = 12_000;
 
 const EXCLUDED_MODEL_KEYWORDS = ["tts", "audio", "embedding", "live", "image", "robotics"];
 
@@ -71,6 +73,7 @@ export interface VisionGarmentAttributes {
 
 export interface AnalyzeGarmentDeps {
   fetchImpl?: typeof fetch;
+  modelTimeoutMs?: number;
 }
 
 const VISION_SYSTEM_PROMPT = `Eres un catalogador experto de moda para un armario digital.
@@ -204,9 +207,9 @@ export async function handleAnalyzeGarment(
     );
   }
 
-  let body: { itemId?: string; imageBase64?: string };
+  let body: { itemId?: string; imageBase64?: string; mimeType?: string };
   try {
-    body = (await request.json()) as { itemId?: string; imageBase64?: string };
+    body = (await request.json()) as { itemId?: string; imageBase64?: string; mimeType?: string };
   } catch {
     return jsonResponse(
       { error: "INVALID_JSON", message: "El cuerpo debe ser JSON válido." },
@@ -216,6 +219,10 @@ export async function handleAnalyzeGarment(
   }
 
   let base64Image = typeof body.imageBase64 === "string" ? body.imageBase64.trim() : "";
+  const imageMimeType =
+    body.mimeType === "image/jpeg" || body.mimeType === "image/webp" || body.mimeType === "image/png"
+      ? body.mimeType
+      : "image/webp";
 
   if (!base64Image) {
     if (!body.itemId || !isValidItemId(body.itemId)) {
@@ -248,11 +255,15 @@ export async function handleAnalyzeGarment(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
+  const modelTimeoutMs = deps.modelTimeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
   let lastStatus = 502;
   let lastUpstreamDetail = "";
   let allReturned404 = true;
 
-  const callGeminiModel = async (model: string, includeMinimalThinking: boolean) => {
+  const callGeminiModel = async (
+    model: string,
+    includeMinimalThinking: boolean
+  ): Promise<Response | null> => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       visionApiKey
     )}`;
@@ -267,38 +278,56 @@ export async function handleAnalyzeGarment(
       generationConfig.thinkingConfig = { thinkingLevel: "MINIMAL" };
     }
 
-    return fetchImpl(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: VISION_SYSTEM_PROMPT }]
-        },
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: "Cataloga esta prenda en el formato JSON solicitado." },
-              {
-                inlineData: {
-                  mimeType: "image/webp",
-                  data: base64Image
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), modelTimeoutMs);
+    try {
+      return await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: VISION_SYSTEM_PROMPT }]
+          },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: "Cataloga esta prenda en el formato JSON solicitado." },
+                {
+                  inlineData: {
+                    mimeType: imageMimeType,
+                    data: base64Image
+                  }
                 }
-              }
-            ]
-          }
-        ],
-        generationConfig
-      })
-    });
+              ]
+            }
+          ],
+          generationConfig
+        })
+      });
+    } catch {
+      lastStatus = 504;
+      lastUpstreamDetail = `Tiempo de espera agotado en ${model} (${modelTimeoutMs} ms).`;
+      allReturned404 = false;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   const tryModels = async (models: ReadonlyArray<string>): Promise<Response | null> => {
     for (const model of models) {
       let geminiRes = await callGeminiModel(model, true);
+      if (!geminiRes) {
+        continue;
+      }
 
       if (geminiRes.status === 400 && model.startsWith("gemini-3")) {
         geminiRes = await callGeminiModel(model, false);
+        if (!geminiRes) {
+          continue;
+        }
       }
 
       if (!geminiRes.ok) {

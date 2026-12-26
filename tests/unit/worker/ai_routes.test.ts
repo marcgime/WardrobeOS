@@ -264,6 +264,74 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(json.attributes.primaryColor).toBe("azul");
   });
 
+  it("salta al siguiente modelo si el primario excede modelTimeoutMs y respeta mimeType de miniatura", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce((_url: string, init?: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      })
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        category: "outerwear",
+                        subcategory: "chaqueta",
+                        layer: "outer",
+                        primaryColor: "azul marino",
+                        secondaryColors: [],
+                        fit: "regular",
+                        material: "algodón",
+                        seasons: ["autumn", "winter"],
+                        styleTags: ["casual"],
+                        pattern: "solid"
+                      })
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      VISION_API_KEY: "test-gemini-key"
+    };
+
+    const req = new Request("https://worker.test/api/ai/analyze-garment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        itemId: VALID_UUID,
+        imageBase64: "AAAA",
+        mimeType: "image/jpeg"
+      })
+    });
+
+    const res = await handleAnalyzeGarment(
+      req,
+      env,
+      user,
+      {},
+      { fetchImpl: fetchMock, modelTimeoutMs: 25 }
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(String(secondInit.body)).toContain('"mimeType":"image/jpeg"');
+  });
+
   it("genera 3-4 looks en JSON estricto llamando a DeepSeek", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

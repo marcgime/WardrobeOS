@@ -3,6 +3,8 @@ import tokens from "../../../../.ai-harness/design-system/tokens.json";
 export const STANDARD_CANVAS_SIZE = 800;
 export const STANDARD_PADDING_RATIO = 0.09;
 export const STANDARD_WEBP_QUALITY = 0.75;
+export const AI_THUMBNAIL_SIZE = 384;
+export const AI_THUMBNAIL_QUALITY = 0.65;
 
 export interface ProcessedGarmentBlob {
   blob: Blob;
@@ -10,6 +12,8 @@ export interface ProcessedGarmentBlob {
   height: number;
   mimeType: "image/webp";
   convertedFromHeic: boolean;
+  aiThumbnailBase64?: string;
+  aiThumbnailMimeType?: "image/jpeg";
 }
 
 export interface ImagePipelineDeps {
@@ -26,6 +30,7 @@ export interface ImagePipelineDeps {
       webpQuality: number;
     }
   ) => Promise<Blob>;
+  createAiThumbnail?: (finalBlob: Blob) => Promise<{ base64: string; mimeType: "image/jpeg" } | undefined>;
   revokeObjectUrl?: (url: string) => void;
 }
 
@@ -231,6 +236,45 @@ async function defaultComposeStandardCanvas(
   return canvasToBlob(canvas, "image/webp", options.webpQuality);
 }
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    for (let j = 0; j < chunk.length; j += 1) {
+      binary += String.fromCharCode(chunk[j]);
+    }
+  }
+  return btoa(binary);
+}
+
+async function defaultCreateAiThumbnail(
+  finalBlob: Blob,
+  revokeObjectUrl: (url: string) => void
+): Promise<{ base64: string; mimeType: "image/jpeg" } | undefined> {
+  if (typeof document === "undefined") {
+    return undefined;
+  }
+  try {
+    const img = await loadImageFromBlob(finalBlob, revokeObjectUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = AI_THUMBNAIL_SIZE;
+    canvas.height = AI_THUMBNAIL_SIZE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.fillStyle = tokens.color.surface.garmentCanvas;
+    ctx.fillRect(0, 0, AI_THUMBNAIL_SIZE, AI_THUMBNAIL_SIZE);
+    ctx.drawImage(img, 0, 0, AI_THUMBNAIL_SIZE, AI_THUMBNAIL_SIZE);
+    const thumbBlob = await canvasToBlob(canvas, "image/jpeg", AI_THUMBNAIL_QUALITY);
+    const base64 = await blobToBase64(thumbBlob);
+    return { base64, mimeType: "image/jpeg" };
+  } catch {
+    return undefined;
+  }
+}
+
 // @sdd CT-01
 // @sdd BR-INGEST-02
 export async function processGarmentImage(
@@ -263,12 +307,21 @@ export async function processGarmentImage(
     webpQuality: STANDARD_WEBP_QUALITY
   });
 
+  const aiThumb = deps.createAiThumbnail
+    ? await deps.createAiThumbnail(finalWebp)
+    : deps.composeStandardCanvas
+      ? undefined
+      : await defaultCreateAiThumbnail(finalWebp, revokeObjectUrl);
+
   return {
     blob: finalWebp,
     width: STANDARD_CANVAS_SIZE,
     height: STANDARD_CANVAS_SIZE,
     mimeType: "image/webp",
-    convertedFromHeic
+    convertedFromHeic,
+    ...(aiThumb
+      ? { aiThumbnailBase64: aiThumb.base64, aiThumbnailMimeType: aiThumb.mimeType }
+      : {})
   };
 }
 

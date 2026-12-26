@@ -210,12 +210,15 @@ export function IngestPage({ profile }: IngestPageProps) {
         }
         return res.value;
       },
-      analyzeGarment: async (itemId) => {
+      aiPacingMs: 1200,
+      analyzeGarment: async (itemId, aiImage) => {
         const res = await workerClient.request<{ attributes: GarmentAiSuggestion; rawText?: string }>(
           "/api/ai/analyze-garment",
           {
             method: "POST",
-            body: { itemId },
+            body: aiImage
+              ? { itemId, imageBase64: aiImage.imageBase64, mimeType: aiImage.mimeType }
+              : { itemId },
             timeoutMs: 30_000
           }
         );

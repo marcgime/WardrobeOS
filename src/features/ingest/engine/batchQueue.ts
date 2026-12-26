@@ -59,12 +59,21 @@ export interface UploadR2Result {
   imageUrl: string;
 }
 
+export interface AiThumbnailInput {
+  imageBase64: string;
+  mimeType: string;
+}
+
 export interface BatchIngestAdapters {
   ownerId: string;
   generateId?: () => string;
   processImage?: (file: File) => Promise<ProcessedGarmentBlob>;
   uploadToR2: (itemId: string, webpBlob: Blob) => Promise<UploadR2Result>;
-  analyzeGarment?: (itemId: string) => Promise<GarmentAiSuggestion>;
+  analyzeGarment?: (
+    itemId: string,
+    aiImage?: AiThumbnailInput
+  ) => Promise<GarmentAiSuggestion>;
+  aiPacingMs?: number;
   saveDraftItem: (draft: WardrobeItem) => Promise<void>;
   onDraftCreated?: (draft: WardrobeItem) => void;
   onProgress?: (progress: BatchItemProgress) => void;
@@ -147,6 +156,9 @@ export class BatchIngestQueue {
 
         // @sdd BR-INGEST-03
         if (this.adapters.analyzeGarment) {
+          if (index > 0 && (this.adapters.aiPacingMs ?? 0) > 0) {
+            await new Promise((resolve) => setTimeout(resolve, this.adapters.aiPacingMs));
+          }
           this.adapters.onProgress?.({
             index,
             total,
@@ -155,7 +167,14 @@ export class BatchIngestQueue {
             stage: "analyzing"
           });
           try {
-            suggestion = await this.adapters.analyzeGarment(itemId);
+            const aiImage =
+              processed.aiThumbnailBase64 && processed.aiThumbnailMimeType
+                ? {
+                    imageBase64: processed.aiThumbnailBase64,
+                    mimeType: processed.aiThumbnailMimeType
+                  }
+                : undefined;
+            suggestion = await this.adapters.analyzeGarment(itemId, aiImage);
           } catch (aiErr) {
             // Resiliencia FM-004: si falla Gemini o se agota la cuota, se conserva el borrador vacío
             aiFallback = true;
