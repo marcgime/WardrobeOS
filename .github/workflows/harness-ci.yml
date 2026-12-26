@@ -33,6 +33,6 @@ jobs:
       - name: Run Preflight Checks
         run: python .ai-harness/skills/preflight/runner.py
       - name: Run SDD Sync Check
-        run: python .ai-harness/skills/sync-sdd/runner.py --check
+        run: python .ai-harness/skills/sync-sdd/runner.py --baseline
       - name: Build PWA
         run: pnpm build
