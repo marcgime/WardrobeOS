@@ -1,12 +1,15 @@
 // @sdd CT-02
 // @sdd BR-AUTH-01
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  linkWithCredential,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
+  updatePassword,
   type Auth,
   type User
 } from "firebase/auth";
@@ -106,6 +109,29 @@ export class AuthService {
       throw new Error("Introduce tu correo electrónico para recibir el enlace de recuperación.");
     }
     await sendPasswordResetEmail(this.auth, normalized);
+  }
+
+  async setOrUpdatePassword(newPassword: string): Promise<"linked" | "updated"> {
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error("La contraseña debe tener al menos 6 caracteres.");
+    }
+    const currentUser = this.auth.currentUser;
+    if (!currentUser || !currentUser.email) {
+      throw new Error("Debes tener una sesión activa para definir o cambiar tu contraseña.");
+    }
+
+    const hasPasswordProvider = currentUser.providerData.some(
+      (provider) => provider.providerId === "password"
+    );
+
+    if (hasPasswordProvider) {
+      await updatePassword(currentUser, newPassword);
+      return "updated";
+    }
+
+    const credential = EmailAuthProvider.credential(currentUser.email, newPassword);
+    await linkWithCredential(currentUser, credential);
+    return "linked";
   }
 
   async signOut(): Promise<void> {

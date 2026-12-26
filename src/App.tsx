@@ -243,7 +243,14 @@ export function App() {
             <AuthGuard authState={authState} requireAdmin>
               {authState.status === "authenticated" ? (
                 <AppShell profile={authState.profile} onSignOut={() => void handleSignOut()}>
-                  <AdminPage profile={authState.profile} />
+                  <AdminPage
+                    profile={authState.profile}
+                    onSetPassword={
+                      authService
+                        ? (newPassword) => authService.setOrUpdatePassword(newPassword)
+                        : undefined
+                    }
+                  />
                 </AppShell>
               ) : null}
             </AuthGuard>

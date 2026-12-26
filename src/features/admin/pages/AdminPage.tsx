@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { UserPlus, Trash2, Check, Ban } from "lucide-react";
+import { UserPlus, Trash2, Check, Ban, KeyRound } from "lucide-react";
 import { getFirebaseDb } from "@/core/firebase/firebaseApp";
 import type { UserProfile, UserStatus } from "@/core/types/domain";
 import {
@@ -10,13 +10,19 @@ import {
 
 interface AdminPageProps {
   profile: UserProfile;
+  onSetPassword?: (newPassword: string) => Promise<"linked" | "updated">;
 }
 
-export function AdminPage({ profile }: AdminPageProps) {
+export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
   const [whitelist, setWhitelist] = useState<WhitelistEntry[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
   const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [savingPassword, setSavingPassword] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +85,43 @@ export function AdminPage({ profile }: AdminPageProps) {
       setUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, status } : u)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al actualizar el usuario.");
+    }
+  };
+
+  const handleSetPasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onSetPassword) return;
+    setPasswordError(null);
+    setPasswordMessage(null);
+
+    if (password.length < 6) {
+      setPasswordError("La contraseña debe tener al menos 6 caracteres.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setPasswordError("Las contraseñas no coinciden.");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const outcome = await onSetPassword(password);
+      setPassword("");
+      setConfirmPassword("");
+      setPasswordMessage(
+        outcome === "linked"
+          ? `Contraseña vinculada a ${profile.email}. Ya puedes entrar con Google o con email y contraseña.`
+          : "Contraseña actualizada correctamente."
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "No se pudo guardar la contraseña.";
+      setPasswordError(
+        msg.includes("requires-recent-login")
+          ? "Por seguridad de Firebase, cierra sesión y vuelve a entrar con Google antes de cambiar tu contraseña."
+          : msg
+      );
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -229,6 +272,87 @@ export function AdminPage({ profile }: AdminPageProps) {
           </ul>
         )}
       </div>
+
+      {/* Bloque 3: Contraseña de la cuenta del administrador */}
+      {onSetPassword ? (
+        <div className="rounded-lg border border-border-subtle bg-surface-elevated p-5 space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-ink-primary">
+              Seguridad de mi cuenta ({profile.email})
+            </h2>
+            <p className="text-xs text-ink-secondary">
+              Define o cambia una contraseña propia para entrar también con email y contraseña además
+              de Google.
+            </p>
+          </div>
+
+          {passwordError ? (
+            <div
+              role="alert"
+              className="rounded-md border border-status-error bg-surface-base px-3 py-2 text-xs text-status-error"
+            >
+              {passwordError}
+            </div>
+          ) : null}
+
+          {passwordMessage ? (
+            <div
+              role="status"
+              className="rounded-md border border-status-success bg-surface-base px-3 py-2 text-xs text-status-success"
+            >
+              {passwordMessage}
+            </div>
+          ) : null}
+
+          <form
+            onSubmit={(e) => void handleSetPasswordSubmit(e)}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+          >
+            <div className="space-y-1">
+              <label htmlFor="admin-new-pass" className="block text-xs text-ink-secondary">
+                Nueva contraseña
+              </label>
+              <input
+                id="admin-new-pass"
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                className="w-full rounded-md border border-border-subtle bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-disabled"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="admin-confirm-pass" className="block text-xs text-ink-secondary">
+                Confirmar contraseña
+              </label>
+              <input
+                id="admin-confirm-pass"
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repite la contraseña"
+                className="w-full rounded-md border border-border-subtle bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-disabled"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPassword}
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-onAccent hover:bg-accent-hover disabled:opacity-50 transition-colors"
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              <span>{savingPassword ? "Guardando…" : "Guardar contraseña"}</span>
+            </button>
+          </form>
+        </div>
+      ) : null}
     </section>
   );
 }

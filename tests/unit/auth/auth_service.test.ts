@@ -114,4 +114,14 @@ describe("MOD-auth: AuthService (auto-admin y lista blanca de emails)", () => {
     const service = new AuthService({} as Auth, repo);
     await expect(service.sendPasswordReset("")).rejects.toThrow(/correo electrónico/i);
   });
+
+  it("exige contraseña mínima de 6 caracteres y sesión activa en setOrUpdatePassword", async () => {
+    const repo: UserProfileRepository = {
+      getByUid: vi.fn().mockResolvedValue(null),
+      createInitial: vi.fn()
+    };
+    const service = new AuthService({ currentUser: null } as unknown as Auth, repo);
+    await expect(service.setOrUpdatePassword("123")).rejects.toThrow(/6 caracteres/i);
+    await expect(service.setOrUpdatePassword("123456")).rejects.toThrow(/sesión activa/i);
+  });
 });
