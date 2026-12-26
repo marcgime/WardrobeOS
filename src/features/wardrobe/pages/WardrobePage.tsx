@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Sparkles, Trash2 } from "lucide-react";
 import { getFirebaseAuth, getFirebaseDb } from "@/core/firebase/firebaseApp";
 import { WorkerApiClient } from "@/core/api/workerClient";
 import type { ItemCategory, ItemSeason, UserProfile, WardrobeItem } from "@/core/types/domain";
@@ -183,14 +184,24 @@ export function WardrobePage({ profile }: WardrobePageProps) {
                   </p>
                   <p className="text-xs text-ink-secondary truncate">{item.primaryColor || "Sin color"}</p>
                 </div>
-                <button
-                  type="button"
-                  aria-label={`Eliminar ${item.subcategory || "prenda"}`}
-                  onClick={() => void handleDelete(item.itemId)}
-                  className="p-1 text-ink-disabled hover:text-status-error transition-colors"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Link
+                    to={`/stylist?baseItemId=${encodeURIComponent(item.itemId)}`}
+                    aria-label={`Generar look con ${item.subcategory || "prenda"}`}
+                    title="Generar look con esta prenda"
+                    className="p-1 text-ink-secondary hover:text-ink-primary transition-colors"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={`Eliminar ${item.subcategory || "prenda"}`}
+                    onClick={() => void handleDelete(item.itemId)}
+                    className="p-1 text-ink-disabled hover:text-status-error transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </article>
           ))}

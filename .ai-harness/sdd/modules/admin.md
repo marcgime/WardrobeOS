@@ -65,3 +65,4 @@ sequenceDiagram
 | Contrato / Flujo | Símbolo de código | Ruta en disco | Pruebas unitarias |
 |---|---|---|---|
 | CT-01 | `AdminUsersService` | `src/features/admin/services/adminUsersService.ts` | `tests/unit/admin/admin_users_service.test.ts` |
+| CT-02 | `AdminTrendsService` | `src/features/admin/services/adminTrendsService.ts` | `tests/unit/admin/admin_trends_service.test.ts` |

@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { UserPlus, Trash2, Check, Ban, KeyRound, Mail } from "lucide-react";
+import { UserPlus, Trash2, Check, Ban, KeyRound, Mail, Sparkles } from "lucide-react";
 import { getFirebaseAuth, getFirebaseDb } from "@/core/firebase/firebaseApp";
 import { WorkerApiClient } from "@/core/api/workerClient";
-import type { UserProfile, UserStatus } from "@/core/types/domain";
+import type { TrendsCache, UserProfile, UserStatus } from "@/core/types/domain";
 import {
   AdminUsersService,
   createFirestoreAdminUsersAdapter,
   type WhitelistEntry
 } from "../services/adminUsersService";
+import {
+  AdminTrendsService,
+  createFirestoreAdminTrendsAdapter
+} from "../services/adminTrendsService";
 
 interface AdminPageProps {
   profile: UserProfile;
@@ -31,6 +35,10 @@ export function AdminPage({
   const [savingPassword, setSavingPassword] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [seasonLabel, setSeasonLabel] = useState("Invierno 2026-2027");
+  const [trendsText, setTrendsText] = useState("");
+  const [trendsUpdatedAt, setTrendsUpdatedAt] = useState<string | null>(null);
+  const [savingTrends, setSavingTrends] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,14 +72,41 @@ export function AdminPage({
     [workerClient, onSendUserPasswordReset]
   );
 
+  const trendsService = useMemo(
+    () =>
+      new AdminTrendsService(
+        createFirestoreAdminTrendsAdapter(getFirebaseDb(), async (label) => {
+          const res = await workerClient.request<TrendsCache>("/api/admin/refresh-trends", {
+            method: "POST",
+            body: { mode: "auto", seasonLabel: label },
+            timeoutMs: 30_000
+          });
+          if (!res.ok) {
+            throw new Error(res.error.message);
+          }
+          return res.value;
+        })
+      ),
+    [workerClient]
+  );
+
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void Promise.all([service.listWhitelistEmails(profile), service.listUsers(profile, "all")])
-      .then(([wl, us]) => {
+    void Promise.all([
+      service.listWhitelistEmails(profile),
+      service.listUsers(profile, "all"),
+      trendsService.getCurrentTrends()
+    ])
+      .then(([wl, us, currentTrends]) => {
         if (active) {
           setWhitelist(wl);
           setUsers(us);
+          if (currentTrends) {
+            setSeasonLabel(currentTrends.seasonLabel);
+            setTrendsText(currentTrends.summaryPrompt);
+            setTrendsUpdatedAt(currentTrends.updatedAt);
+          }
           setError(null);
         }
       })
@@ -86,7 +121,32 @@ export function AdminPage({
     return () => {
       active = false;
     };
-  }, [profile, service]);
+  }, [profile, service, trendsService]);
+
+  const handleRefreshTrends = async (mode: "manual" | "auto") => {
+    setError(null);
+    setActionNotice(null);
+    setSavingTrends(true);
+    try {
+      const updated = await trendsService.refreshTrends(profile, {
+        mode,
+        seasonLabel,
+        summaryPrompt: trendsText
+      });
+      setSeasonLabel(updated.seasonLabel);
+      setTrendsText(updated.summaryPrompt);
+      setTrendsUpdatedAt(updated.updatedAt);
+      setActionNotice(
+        mode === "auto"
+          ? "Caché de tendencias regenerado con IA y guardado en Firestore."
+          : "Caché de tendencias actualizado manualmente."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo actualizar el caché de tendencias.");
+    } finally {
+      setSavingTrends(false);
+    }
+  };
 
   const handleAddWhitelist = async (e: FormEvent) => {
     e.preventDefault();
@@ -377,7 +437,77 @@ export function AdminPage({
         )}
       </div>
 
-      {/* Bloque 3: Contraseña de la cuenta del administrador */}
+      {/* Bloque 3: Caché global de tendencias */}
+      <div className="rounded-lg border border-border-subtle bg-surface-elevated p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-ink-primary">
+              Caché global de tendencias
+            </h2>
+            <p className="text-xs text-ink-secondary">
+              Se inyecta en DeepSeek cuando un usuario elige el modo «Tendencias» (máx. 400
+              palabras).
+            </p>
+          </div>
+          {trendsUpdatedAt ? (
+            <span className="text-xs text-ink-disabled">
+              Actualizado: {new Date(trendsUpdatedAt).toLocaleDateString("es-ES")}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <label htmlFor="trends-season" className="block text-xs text-ink-secondary">
+              Temporada
+            </label>
+            <input
+              id="trends-season"
+              type="text"
+              value={seasonLabel}
+              onChange={(e) => setSeasonLabel(e.target.value)}
+              className="w-full sm:w-72 rounded-md border border-border-subtle bg-surface-canvas px-3 py-2 text-sm text-ink-primary"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="trends-summary" className="block text-xs text-ink-secondary">
+              Resumen de tendencias ({trendsText.trim().split(/\s+/).filter(Boolean).length} / 400
+              palabras)
+            </label>
+            <textarea
+              id="trends-summary"
+              rows={4}
+              value={trendsText}
+              onChange={(e) => setTrendsText(e.target.value)}
+              placeholder="Siluetas, paletas cromáticas, capas y calzado tendencia…"
+              className="w-full rounded-md border border-border-subtle bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-disabled"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={savingTrends}
+              onClick={() => void handleRefreshTrends("manual")}
+              className="rounded-md border border-border-strong bg-surface-canvas px-4 py-2 text-xs font-medium text-ink-primary hover:bg-surface-inset disabled:opacity-50"
+            >
+              Guardar texto manual
+            </button>
+            <button
+              type="button"
+              disabled={savingTrends}
+              onClick={() => void handleRefreshTrends("auto")}
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-onAccent hover:bg-accent-hover disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{savingTrends ? "Actualizando…" : "Refrescar con IA"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bloque 4: Contraseña de la cuenta del administrador */}
       {onSetPassword ? (
         <div className="rounded-lg border border-border-subtle bg-surface-elevated p-5 space-y-4">
           <div className="space-y-1">

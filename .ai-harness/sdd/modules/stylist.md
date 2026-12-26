@@ -69,7 +69,8 @@ sequenceDiagram
 
 ## 5. Mapa de implementación
 
-> Módulo planificado para la Fase 4 (sin archivos de código todavía).
-
 | Contrato / Flujo | Símbolo de código | Ruta en disco | Pruebas unitarias |
 |---|---|---|---|
+| CT-01 | `compactCatalogForStylist` | `src/features/stylist/engine/catalogCompactor.ts` | `tests/unit/stylist/catalog_compactor.test.ts` |
+| CT-02 | `sanitizeGeneratedLooks` | `src/features/stylist/engine/lookSanitizer.ts` | `tests/unit/stylist/look_sanitizer.test.ts` |
+| CT-03 | `StylistService` | `src/features/stylist/services/stylistService.ts` | `tests/unit/stylist/stylist_service.test.ts` |

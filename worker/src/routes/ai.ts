@@ -271,3 +271,269 @@ export async function handleAnalyzeGarment(
     );
   }
 }
+
+export interface CompactCatalogEntry {
+  id: string;
+  cat: string;
+  sub: string;
+  layer: string;
+  color: string;
+  fit: string;
+  mat: string;
+  tags: string[];
+}
+
+export interface RawGeneratedLook {
+  title?: string;
+  slots?: {
+    outerwear?: string | null;
+    midLayer?: string | null;
+    top?: string | null;
+    bottom?: string | null;
+    fullBody?: string | null;
+    footwear?: string | null;
+    accessories?: string[];
+  };
+  rationale?: string;
+}
+
+const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
+
+const STYLIST_SYSTEM_PROMPT = `Eres un estilista personal minimalista y experto en moda.
+Debes crear entre 3 y 4 propuestas distintas de looks a partir de la prenda base indicada usando ÚNICAMENTE los IDs reales del catálogo proporcionado.
+NUNCA inventes un ID que no esté en el catálogo.
+Responde ÚNICAMENTE con un objeto JSON válido con exactamente esta estructura:
+{
+  "looks": [
+    {
+      "title": "Nombre corto del look",
+      "slots": {
+        "outerwear": "itemId_o_null",
+        "midLayer": "itemId_o_null",
+        "top": "itemId_o_null",
+        "bottom": "itemId_o_null",
+        "fullBody": "itemId_o_null",
+        "footwear": "itemId_o_null",
+        "accessories": ["itemId"]
+      },
+      "rationale": "Frase breve en español (máx. 20 palabras) explicando por qué funciona."
+    }
+  ]
+}`;
+
+export function clampWords(text: string, maxWords: number): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) {
+    return words.join(" ");
+  }
+  return words.slice(0, maxWords).join(" ");
+}
+
+export async function handleGenerateLooks(
+  request: Request,
+  env: WorkerEnv,
+  _user: AuthorizedUser,
+  corsHeaders: Record<string, string>,
+  deps: AnalyzeGarmentDeps = {}
+): Promise<Response> {
+  if (!env.DEEPSEEK_API_KEY) {
+    return jsonResponse(
+      { error: "DEEPSEEK_NOT_CONFIGURED", message: "DEEPSEEK_API_KEY no configurada en el Worker." },
+      503,
+      corsHeaders
+    );
+  }
+
+  let body: {
+    baseItemId?: string;
+    mode?: "trends" | "free_combo";
+    catalog?: CompactCatalogEntry[];
+    trendsSummary?: string;
+  };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return jsonResponse(
+      { error: "INVALID_JSON", message: "El cuerpo debe ser JSON válido." },
+      400,
+      corsHeaders
+    );
+  }
+
+  if (
+    !body.baseItemId ||
+    (body.mode !== "trends" && body.mode !== "free_combo") ||
+    !Array.isArray(body.catalog) ||
+    body.catalog.length === 0
+  ) {
+    return jsonResponse(
+      {
+        error: "INVALID_PAYLOAD",
+        message: "Se requiere baseItemId, mode (trends | free_combo) y catalog no vacío."
+      },
+      400,
+      corsHeaders
+    );
+  }
+
+  const trendsBlock =
+    body.mode === "trends" && body.trendsSummary?.trim()
+      ? `\n\nTendencias actuales a priorizar:\n${clampWords(body.trendsSummary, 400)}`
+      : "\n\nModo combinatoria libre: ignora tendencias y prioriza armonía cromática, contraste de volúmenes, texturas y coherencia de capas.";
+
+  const userPrompt = `Prenda base obligatoria (debe aparecer en cada look): ${body.baseItemId}${trendsBlock}\n\nCatálogo compacto disponible:\n${JSON.stringify(
+    body.catalog
+  )}`;
+
+  const fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
+  const deepseekRes = await fetchImpl(DEEPSEEK_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "deepseek-chat",
+      temperature: 0.4,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: STYLIST_SYSTEM_PROMPT },
+        { role: "user", content: userPrompt }
+      ]
+    })
+  });
+
+  if (!deepseekRes.ok) {
+    return jsonResponse(
+      {
+        error: "DEEPSEEK_UPSTREAM_ERROR",
+        message: `DeepSeek API respondió con estado HTTP ${deepseekRes.status}.`
+      },
+      502,
+      corsHeaders
+    );
+  }
+
+  try {
+    const completion = (await deepseekRes.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawContent = completion.choices?.[0]?.message?.content ?? "";
+    const parsed = JSON.parse(stripJsonFences(rawContent)) as { looks?: RawGeneratedLook[] };
+    if (!Array.isArray(parsed.looks)) {
+      throw new Error("Formato sin array looks.");
+    }
+    return jsonResponse({ looks: parsed.looks.slice(0, 4) }, 200, corsHeaders);
+  } catch {
+    return jsonResponse(
+      {
+        error: "DEEPSEEK_INVALID_RESPONSE",
+        message: "La respuesta de DeepSeek no contiene el JSON esperado de looks."
+      },
+      502,
+      corsHeaders
+    );
+  }
+}
+
+export async function handleRefreshTrends(
+  request: Request,
+  env: WorkerEnv,
+  adminUser: AuthorizedUser,
+  corsHeaders: Record<string, string>,
+  deps: AnalyzeGarmentDeps = {}
+): Promise<Response> {
+  let body: { mode?: "auto" | "manual"; seasonLabel?: string; summaryPrompt?: string };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return jsonResponse(
+      { error: "INVALID_JSON", message: "El cuerpo debe ser JSON válido." },
+      400,
+      corsHeaders
+    );
+  }
+
+  const seasonLabel = (body.seasonLabel ?? "Invierno 2026-2027").trim() || "Invierno 2026-2027";
+  const nowIso = new Date().toISOString();
+
+  if (body.mode === "manual") {
+    const summary = clampWords(body.summaryPrompt ?? "", 400);
+    if (!summary) {
+      return jsonResponse(
+        { error: "EMPTY_TRENDS", message: "El texto de tendencias no puede estar vacío." },
+        400,
+        corsHeaders
+      );
+    }
+    return jsonResponse(
+      {
+        seasonLabel,
+        summaryPrompt: summary,
+        updatedBy: adminUser.uid,
+        updatedAt: nowIso
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (!env.DEEPSEEK_API_KEY) {
+    return jsonResponse(
+      { error: "DEEPSEEK_NOT_CONFIGURED", message: "DEEPSEEK_API_KEY no configurada en el Worker." },
+      503,
+      corsHeaders
+    );
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch.bind(globalThis);
+  const deepseekRes = await fetchImpl(DEEPSEEK_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: "deepseek-chat",
+      temperature: 0.4,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Sintetiza en español y en máximo 350 palabras las tendencias actuales de moda (siluetas, paletas cromáticas, combinaciones de capas, materiales y calzado) para guiar a un estilista IA. Sin markdown ni listas largas."
+        },
+        {
+          role: "user",
+          content: `Genera el resumen de tendencias para la temporada: ${seasonLabel}.`
+        }
+      ]
+    })
+  });
+
+  if (!deepseekRes.ok) {
+    return jsonResponse(
+      {
+        error: "DEEPSEEK_UPSTREAM_ERROR",
+        message: `DeepSeek API respondió con estado HTTP ${deepseekRes.status}.`
+      },
+      502,
+      corsHeaders
+    );
+  }
+
+  const completion = (await deepseekRes.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = clampWords(completion.choices?.[0]?.message?.content ?? "", 400);
+
+  return jsonResponse(
+    {
+      seasonLabel,
+      summaryPrompt: content,
+      updatedBy: adminUser.uid,
+      updatedAt: nowIso
+    },
+    200,
+    corsHeaders
+  );
+}

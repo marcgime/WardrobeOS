@@ -1,6 +1,11 @@
 import { verifyAuthorizedUser, type VerifyTokenDeps } from "./auth/verifyToken";
 import { handleDeleteUserCascade, type AdminUsersRouteDeps } from "./routes/adminUsers";
-import { handleAnalyzeGarment, type AnalyzeGarmentDeps } from "./routes/ai";
+import {
+  handleAnalyzeGarment,
+  handleGenerateLooks,
+  handleRefreshTrends,
+  type AnalyzeGarmentDeps
+} from "./routes/ai";
 import {
   handleDeleteObject,
   handleGetObject,
@@ -41,11 +46,6 @@ function jsonResponse(
     }
   });
 }
-
-const DEFERRED_PROTECTED_ROUTES = new Set([
-  "POST /api/ai/generate-looks",
-  "POST /api/admin/refresh-trends"
-]);
 
 const R2_OBJECT_PATH_PREFIX = "/api/r2/object/";
 const ADMIN_USERS_PATH_PREFIX = "/api/admin/users/";
@@ -136,28 +136,31 @@ export async function handleWorkerRequest(
     return handleAnalyzeGarment(request, env, auth.user, corsHeaders, deps);
   }
 
-  if (!DEFERRED_PROTECTED_ROUTES.has(routeKey)) {
-    return jsonResponse({ error: "NOT_FOUND", message: "Ruta no encontrada." }, 404, corsHeaders);
+  if (routeKey === "POST /api/ai/generate-looks") {
+    const auth = await verifyAuthorizedUser(request, env, {}, deps);
+    if (!auth.ok) {
+      return jsonResponse(
+        { error: auth.error.code, message: auth.error.message },
+        auth.error.status,
+        corsHeaders
+      );
+    }
+    return handleGenerateLooks(request, env, auth.user, corsHeaders, deps);
   }
 
-  const requireAdmin = url.pathname.startsWith("/api/admin/");
-  const auth = await verifyAuthorizedUser(request, env, { requireAdmin }, deps);
-  if (!auth.ok) {
-    return jsonResponse(
-      { error: auth.error.code, message: auth.error.message },
-      auth.error.status,
-      corsHeaders
-    );
+  if (routeKey === "POST /api/admin/refresh-trends") {
+    const auth = await verifyAuthorizedUser(request, env, { requireAdmin: true }, deps);
+    if (!auth.ok) {
+      return jsonResponse(
+        { error: auth.error.code, message: auth.error.message },
+        auth.error.status,
+        corsHeaders
+      );
+    }
+    return handleRefreshTrends(request, env, auth.user, corsHeaders, deps);
   }
 
-  return jsonResponse(
-    {
-      error: "NOT_IMPLEMENTED",
-      message: `Endpoint ${routeKey} autorizado para ${auth.user.uid}; implementación planificada en fases 3–4.`
-    },
-    501,
-    corsHeaders
-  );
+  return jsonResponse({ error: "NOT_FOUND", message: "Ruta no encontrada." }, 404, corsHeaders);
 }
 
 export default {

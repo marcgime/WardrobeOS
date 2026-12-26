@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   handleAnalyzeGarment,
+  handleGenerateLooks,
+  handleRefreshTrends,
   parseAndSanitizeVisionResponse
 } from "../../../worker/src/routes/ai";
 import type { AuthorizedUser, R2BucketBinding, WorkerEnv } from "../../../worker/src/types";
@@ -125,5 +127,75 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
 
     const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
     expect(res.status).toBe(429);
+  });
+
+  it("genera 3-4 looks en JSON estricto llamando a DeepSeek", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  looks: [
+                    {
+                      title: "Minimalista urbano",
+                      slots: {
+                        outerwear: null,
+                        midLayer: null,
+                        top: "item-1",
+                        bottom: "item-2",
+                        fullBody: null,
+                        footwear: null,
+                        accessories: []
+                      },
+                      rationale: "Contraste limpio de neutros."
+                    }
+                  ]
+                })
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      DEEPSEEK_API_KEY: "test-deepseek-key"
+    };
+
+    const req = new Request("https://worker.test/api/ai/generate-looks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        baseItemId: "item-1",
+        mode: "free_combo",
+        catalog: [
+          { id: "item-1", cat: "top", sub: "camiseta", layer: "base", color: "blanco", fit: "regular", mat: "algodón", tags: ["casual"] }
+        ]
+      })
+    });
+
+    const res = await handleGenerateLooks(req, env, user, {}, { fetchImpl: fetchMock });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { looks: Array<{ title: string }> };
+    expect(json.looks[0].title).toBe("Minimalista urbano");
+  });
+
+  it("permite refrescar tendencias manualmente en /api/admin/refresh-trends", async () => {
+    const env: WorkerEnv = { FIREBASE_PROJECT_ID: "wardrobeos-2d9e0" };
+    const req = new Request("https://worker.test/api/admin/refresh-trends", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "manual",
+        seasonLabel: "Invierno 2026-2027",
+        summaryPrompt: "Siluetas limpias y tonos piedra."
+      })
+    });
+    const res = await handleRefreshTrends(req, env, { ...user, role: "admin" }, {});
+    expect(res.status).toBe(200);
   });
 });

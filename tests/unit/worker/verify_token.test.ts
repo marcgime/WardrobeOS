@@ -155,7 +155,15 @@ describe("MOD-worker: verifyAuthorizedUser y enrutador protegido", () => {
     const res = await handleWorkerRequest(
       new Request("https://worker.test/api/admin/refresh-trends", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` }
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          mode: "manual",
+          seasonLabel: "Invierno 2026-2027",
+          summaryPrompt: "Neutros y lana."
+        })
       }),
       env,
       {
@@ -165,7 +173,7 @@ describe("MOD-worker: verifyAuthorizedUser y enrutador protegido", () => {
       }
     );
 
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(200);
   });
 
   it("delega las rutas no-/api/* al binding ASSETS (PWA Static Assets)", async () => {

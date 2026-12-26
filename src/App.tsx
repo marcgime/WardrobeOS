@@ -13,16 +13,8 @@ import {
 } from "@/features/auth";
 import { IngestPage, ReviewPage } from "@/features/ingest";
 import { WardrobePage } from "@/features/wardrobe";
+import { StylistPage } from "@/features/stylist";
 import { AdminPage } from "@/features/admin";
-
-function SectionPlaceholder({ title, description }: { title: string; description: string }) {
-  return (
-    <section className="space-y-2">
-      <h1 className="text-2xl font-semibold tracking-tight text-ink-primary">{title}</h1>
-      <p className="text-sm text-ink-secondary">{description}</p>
-    </section>
-  );
-}
 
 export function App() {
   const [authState, setAuthState] = useState<AuthViewState>({ status: "loading" });
@@ -227,10 +219,7 @@ export function App() {
             <AuthGuard authState={authState}>
               {authState.status === "authenticated" ? (
                 <AppShell profile={authState.profile} onSignOut={() => void handleSignOut()}>
-                  <SectionPlaceholder
-                    title="Looks"
-                    description="Agente estilista IA y collage visual flat-lay (disponible en Fase 4)."
-                  />
+                  <StylistPage profile={authState.profile} />
                 </AppShell>
               ) : null}
             </AuthGuard>
