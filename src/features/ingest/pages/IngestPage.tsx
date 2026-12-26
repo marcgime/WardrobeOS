@@ -215,7 +215,8 @@ export function IngestPage({ profile }: IngestPageProps) {
           "/api/ai/analyze-garment",
           {
             method: "POST",
-            body: { itemId }
+            body: { itemId },
+            timeoutMs: 30_000
           }
         );
         if (!res.ok) {

@@ -252,10 +252,20 @@ export async function handleAnalyzeGarment(
   let lastUpstreamDetail = "";
   let allReturned404 = true;
 
-  const callGeminiModel = async (model: string) => {
+  const callGeminiModel = async (model: string, includeMinimalThinking: boolean) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       visionApiKey
     )}`;
+
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: "application/json",
+      temperature: 0.1,
+      maxOutputTokens: 256
+    };
+    if (includeMinimalThinking && model.startsWith("gemini-3")) {
+      // Minimiza el razonamiento interno de Gemini 3 Flash para respuestas rápidas (1-3 s)
+      generationConfig.thinkingConfig = { thinkingLevel: "MINIMAL" };
+    }
 
     return fetchImpl(endpoint, {
       method: "POST",
@@ -278,17 +288,18 @@ export async function handleAnalyzeGarment(
             ]
           }
         ],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.1
-        }
+        generationConfig
       })
     });
   };
 
   const tryModels = async (models: ReadonlyArray<string>): Promise<Response | null> => {
     for (const model of models) {
-      const geminiRes = await callGeminiModel(model);
+      let geminiRes = await callGeminiModel(model, true);
+
+      if (geminiRes.status === 400 && model.startsWith("gemini-3")) {
+        geminiRes = await callGeminiModel(model, false);
+      }
 
       if (!geminiRes.ok) {
         lastStatus = geminiRes.status;

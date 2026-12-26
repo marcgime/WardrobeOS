@@ -109,6 +109,11 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(json.attributes.category).toBe("top");
     expect(json.attributes.primaryColor).toBe("blanco");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const sentBody = JSON.parse(String(firstInit.body)) as {
+      generationConfig?: { thinkingConfig?: { thinkingLevel?: string } };
+    };
+    expect(sentBody.generationConfig?.thinkingConfig?.thinkingLevel).toBe("MINIMAL");
   });
 
   it("propaga 429 si Gemini agota la cuota gratuita", async () => {
