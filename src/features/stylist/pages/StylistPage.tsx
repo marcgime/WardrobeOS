@@ -22,7 +22,8 @@ export function StylistPage({ profile }: StylistPageProps) {
   const [baseItemId, setBaseItemId] = useState<string>(initialBaseId);
   const [mode, setMode] = useState<"trends" | "free_combo">("free_combo");
   const [looks, setLooks] = useState<SanitizedLookProposal[]>([]);
-  const [savedIndices, setSavedIndices] = useState<Set<number>>(new Set());
+  const [savedOutfitIdsByLook, setSavedOutfitIdsByLook] = useState<Record<number, string>>({});
+  const [deletingOutfitIds, setDeletingOutfitIds] = useState<Set<string>>(new Set());
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +100,7 @@ export function StylistPage({ profile }: StylistPageProps) {
     if (!baseItemId) return;
     setError(null);
     setGenerating(true);
-    setSavedIndices(new Set());
+    setSavedOutfitIdsByLook({});
     try {
       const proposals = await stylistService.generateLooks(baseItemId, mode, activeItems);
       setLooks(proposals);
@@ -135,9 +136,36 @@ export function StylistPage({ profile }: StylistPageProps) {
         isFavorite: true
       });
       setSavedOutfits((prev) => [created, ...prev]);
-      setSavedIndices((prev) => new Set(prev).add(lookIdx));
+      setSavedOutfitIdsByLook((prev) => ({ ...prev, [lookIdx]: created.outfitId }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar el look.");
+    }
+  };
+
+  // @sdd BR-STYLIST-05
+  const handleDeleteSavedOutfit = async (outfitId: string) => {
+    setError(null);
+    setDeletingOutfitIds((prev) => new Set(prev).add(outfitId));
+    try {
+      await stylistService.deleteOutfit(outfitId);
+      setSavedOutfits((prev) => prev.filter((outfit) => outfit.outfitId !== outfitId));
+      setSavedOutfitIdsByLook((prev) => {
+        const next: Record<number, string> = {};
+        for (const [idx, id] of Object.entries(prev)) {
+          if (id !== outfitId) {
+            next[Number(idx)] = id;
+          }
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo eliminar el look guardado.");
+    } finally {
+      setDeletingOutfitIds((prev) => {
+        const next = new Set(prev);
+        next.delete(outfitId);
+        return next;
+      });
     }
   };
 
@@ -272,7 +300,7 @@ export function StylistPage({ profile }: StylistPageProps) {
                   client={workerClient}
                   onReplaceSlot={(slotKey, newId) => handleReplaceSlot(idx, slotKey, newId)}
                   onSave={() => void handleSaveLook(idx)}
-                  saved={savedIndices.has(idx)}
+                  saved={Boolean(savedOutfitIdsByLook[idx])}
                 />
               ))}
             </div>
@@ -298,6 +326,8 @@ export function StylistPage({ profile }: StylistPageProps) {
               itemsById={itemsById}
               activeItems={activeItems}
               client={workerClient}
+              onDelete={() => void handleDeleteSavedOutfit(outfit.outfitId)}
+              deleting={deletingOutfitIds.has(outfit.outfitId)}
             />
           ))}
         </div>

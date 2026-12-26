@@ -6,7 +6,7 @@ name: "Agente estilista IA y generador visual de looks"
 target_path: "src/features/stylist/"
 scope: "block_stylist.md"
 owner: "Marc Giménez"
-version: "1.0.0"
+version: "1.1.0"
 last_updated: "2026-12-26"
 ```
 
@@ -40,7 +40,7 @@ Genera 3–4 propuestas de looks estrictamente visuales (*flat-lay / collage* po
 
 ### CT-03: Servicio de estilista y looks guardados (`StylistService`)
 - **Símbolo / Archivo:** `src/features/stylist/services/stylistService.ts`
-- **Operaciones:** `generateLooks(baseItemId, mode, activeItems)`, `saveOutfit(outfit)`, `toggleFavorite(outfitId)`.
+- **Operaciones:** `generateLooks(baseItemId, mode, activeItems)`, `saveOutfit(outfit)`, `listSavedOutfits(uid)`, `toggleFavorite(outfitId, nextValue)`, `deleteOutfit(outfitId)`.
 
 ---
 
@@ -50,6 +50,7 @@ Genera 3–4 propuestas de looks estrictamente visuales (*flat-lay / collage* po
 - **BR-STYLIST-02** `[CRITICAL]`: El payload enviado a `/api/ai/generate-looks` excluye URLs de imagen, timestamps, `aiRawResponse` y `userNotes` largas para minimizar tokens.
 - **BR-STYLIST-03** `[WARNING]`: Se solicitan entre 3 y 4 propuestas por llamada con `rationale` acotado a un máximo de 20 palabras.
 - **BR-STYLIST-04** `[INFO]`: El usuario puede sustituir manualmente cualquier slot por otra prenda compatible antes o después de guardar el look.
+- **BR-STYLIST-05** `[INFO]`: El usuario puede eliminar cualquier look guardado desde la pestaña de guardados, borrando su documento en `outfits` y actualizando la lista visible de inmediato.
 
 ---
 

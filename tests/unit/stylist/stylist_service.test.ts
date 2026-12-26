@@ -66,4 +66,23 @@ describe("MOD-stylist: StylistService", () => {
       expect.not.objectContaining({ trendsSummary: expect.anything() })
     );
   });
+
+  it("elimina un look guardado delegando en deleteOutfitDoc", async () => {
+    const deleteOutfitDoc = vi.fn().mockResolvedValue(undefined);
+    const adapter: StylistAdapter = {
+      listActiveItems: vi.fn().mockResolvedValue([itemA]),
+      getCurrentTrends: vi.fn().mockResolvedValue(null),
+      requestGeneratedLooks: vi.fn().mockResolvedValue([]),
+      saveOutfitDoc: vi.fn().mockResolvedValue(undefined),
+      listOutfits: vi.fn().mockResolvedValue([]),
+      updateOutfitFavorite: vi.fn().mockResolvedValue(undefined),
+      deleteOutfitDoc
+    };
+
+    const service = new StylistService(adapter);
+    await service.deleteOutfit("outfit-42");
+
+    expect(deleteOutfitDoc).toHaveBeenCalledTimes(1);
+    expect(deleteOutfitDoc).toHaveBeenCalledWith("outfit-42");
+  });
 });

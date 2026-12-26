@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Heart, RefreshCw } from "lucide-react";
+import { Heart, RefreshCw, Trash2 } from "lucide-react";
 import type { WorkerApiClient } from "@/core/api/workerClient";
 import type { OutfitSlots, WardrobeItem } from "@/core/types/domain";
 
@@ -78,6 +78,8 @@ interface FlatLayCollageProps {
   onReplaceSlot?: (slotKey: EditableSingleSlotKey, newItemId: string | null) => void;
   onSave?: () => void;
   saved?: boolean;
+  onDelete?: () => void;
+  deleting?: boolean;
 }
 
 // @sdd BR-STYLIST-04
@@ -90,7 +92,9 @@ export function FlatLayCollage({
   client,
   onReplaceSlot,
   onSave,
-  saved = false
+  saved = false,
+  onDelete,
+  deleting = false
 }: FlatLayCollageProps) {
   const [editingSlot, setEditingSlot] = useState<EditableSingleSlotKey | null>(null);
 
@@ -189,23 +193,37 @@ export function FlatLayCollage({
           <h3 className="text-sm font-semibold text-ink-primary truncate">{title}</h3>
           <p className="text-xs text-ink-secondary line-clamp-2">{rationale}</p>
         </div>
-        {onSave ? (
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saved}
-            aria-label={saved ? "Look guardado" : "Guardar look favorito"}
-            className={[
-              "shrink-0 inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium border transition-colors",
-              saved
-                ? "bg-surface-inset text-ink-secondary border-border-subtle"
-                : "bg-accent text-accent-onAccent border-accent hover:bg-accent-hover"
-            ].join(" ")}
-          >
-            <Heart className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{saved ? "Guardado" : "Guardar"}</span>
-          </button>
-        ) : null}
+        <div className="shrink-0 flex items-center gap-1.5">
+          {onSave ? (
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saved}
+              aria-label={saved ? "Look guardado" : "Guardar look favorito"}
+              className={[
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium border transition-colors",
+                saved
+                  ? "bg-surface-inset text-ink-secondary border-border-subtle"
+                  : "bg-accent text-accent-onAccent border-accent hover:bg-accent-hover"
+              ].join(" ")}
+            >
+              <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{saved ? "Guardado" : "Guardar"}</span>
+            </button>
+          ) : null}
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={deleting}
+              aria-label={`Eliminar ${title}`}
+              className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-canvas px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:border-status-error hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:opacity-50 transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{deleting ? "Eliminando…" : "Eliminar"}</span>
+            </button>
+          ) : null}
+        </div>
       </footer>
     </article>
   );
