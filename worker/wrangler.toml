@@ -1,0 +1,15 @@
+name = "wardrobe-os-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "wardrobeos-2d9e0"
+ALLOWED_ORIGINS = "http://localhost:5173,https://wardrobeos.pages.dev,https://wardrobe-os.pages.dev"
+
+[[r2_buckets]]
+binding = "WARDROBE_BUCKET"
+bucket_name = "wardrobeos"
+
+# Configurar secrets en producción con `wrangler secret put`:
+# - DEEPSEEK_API_KEY
+# - VISION_API_KEY

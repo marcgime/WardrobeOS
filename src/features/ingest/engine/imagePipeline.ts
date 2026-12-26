@@ -1,0 +1,229 @@
+import tokens from "../../../../.ai-harness/design-system/tokens.json";
+
+export const STANDARD_CANVAS_SIZE = 800;
+export const STANDARD_PADDING_RATIO = 0.09;
+export const STANDARD_WEBP_QUALITY = 0.75;
+
+export interface ProcessedGarmentBlob {
+  blob: Blob;
+  width: number;
+  height: number;
+  mimeType: "image/webp";
+  convertedFromHeic: boolean;
+}
+
+export interface ImagePipelineDeps {
+  convertHeic?: (file: Blob) => Promise<Blob>;
+  preResizeToMaxSide?: (blob: Blob, maxSide: number) => Promise<Blob>;
+  removeBackground?: (blob: Blob) => Promise<Blob>;
+  composeStandardCanvas?: (
+    cutoutBlob: Blob,
+    options: {
+      size: number;
+      paddingRatio: number;
+      backgroundColor: string;
+      webpQuality: number;
+    }
+  ) => Promise<Blob>;
+  revokeObjectUrl?: (url: string) => void;
+}
+
+// @sdd BR-INGEST-05
+export function isHeicFile(file: Pick<File, "type" | "name">): boolean {
+  const mime = (file.type ?? "").toLowerCase();
+  const name = (file.name ?? "").toLowerCase();
+  return (
+    mime === "image/heic" ||
+    mime === "image/heif" ||
+    name.endsWith(".heic") ||
+    name.endsWith(".heif")
+  );
+}
+
+export function computeScaledDimensions(
+  width: number,
+  height: number,
+  maxSide = STANDARD_CANVAS_SIZE
+): { width: number; height: number } {
+  if (width <= 0 || height <= 0) {
+    return { width: maxSide, height: maxSide };
+  }
+  const longest = Math.max(width, height);
+  if (longest <= maxSide) {
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+  const scale = maxSide / longest;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale))
+  };
+}
+
+export function computeSquarePlacement(
+  sourceWidth: number,
+  sourceHeight: number,
+  canvasSize = STANDARD_CANVAS_SIZE,
+  paddingRatio = STANDARD_PADDING_RATIO
+): { x: number; y: number; width: number; height: number } {
+  const innerSize = canvasSize * (1 - paddingRatio * 2);
+  const scaled = computeScaledDimensions(sourceWidth, sourceHeight, innerSize);
+  return {
+    x: Math.round((canvasSize - scaled.width) / 2),
+    y: Math.round((canvasSize - scaled.height) / 2),
+    width: scaled.width,
+    height: scaled.height
+  };
+}
+
+async function defaultConvertHeic(file: Blob): Promise<Blob> {
+  const mod = await import("heic2any");
+  const heic2any = mod.default;
+  const converted = await heic2any({
+    blob: file,
+    toType: "image/jpeg",
+    quality: 0.9
+  });
+  return Array.isArray(converted) ? converted[0] : converted;
+}
+
+async function loadImageFromBlob(
+  blob: Blob,
+  revokeObjectUrl: (url: string) => void
+): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No se pudo decodificar la imagen seleccionada."));
+      img.src = objectUrl;
+    });
+  } finally {
+    revokeObjectUrl(objectUrl);
+  }
+}
+
+async function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (!result) {
+          reject(new Error(`No se pudo exportar el lienzo a ${mimeType}.`));
+          return;
+        }
+        resolve(result);
+      },
+      mimeType,
+      quality
+    );
+  });
+}
+
+async function defaultPreResizeToMaxSide(
+  blob: Blob,
+  maxSide: number,
+  revokeObjectUrl: (url: string) => void
+): Promise<Blob> {
+  const img = await loadImageFromBlob(blob, revokeObjectUrl);
+  const { width, height } = computeScaledDimensions(img.naturalWidth, img.naturalHeight, maxSide);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Contexto 2D de canvas no disponible.");
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvasToBlob(canvas, "image/png");
+}
+
+async function defaultRemoveBackground(blob: Blob): Promise<Blob> {
+  const { removeBackground } = await import("@imgly/background-removal");
+  return removeBackground(blob);
+}
+
+async function defaultComposeStandardCanvas(
+  cutoutBlob: Blob,
+  options: {
+    size: number;
+    paddingRatio: number;
+    backgroundColor: string;
+    webpQuality: number;
+  },
+  revokeObjectUrl: (url: string) => void
+): Promise<Blob> {
+  const img = await loadImageFromBlob(cutoutBlob, revokeObjectUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = options.size;
+  canvas.height = options.size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Contexto 2D de canvas no disponible.");
+  }
+
+  ctx.fillStyle = options.backgroundColor;
+  ctx.fillRect(0, 0, options.size, options.size);
+
+  // Nivelación conservadora de luz, contraste y saturación
+  ctx.filter = "brightness(1.03) contrast(1.06) saturate(1.05)";
+  const placement = computeSquarePlacement(
+    img.naturalWidth,
+    img.naturalHeight,
+    options.size,
+    options.paddingRatio
+  );
+  ctx.drawImage(img, placement.x, placement.y, placement.width, placement.height);
+  ctx.filter = "none";
+
+  return canvasToBlob(canvas, "image/webp", options.webpQuality);
+}
+
+// @sdd CT-01
+// @sdd BR-INGEST-02
+export async function processGarmentImage(
+  file: File,
+  deps: ImagePipelineDeps = {}
+): Promise<ProcessedGarmentBlob> {
+  const revokeObjectUrl = deps.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
+  const convertedFromHeic = isHeicFile(file);
+
+  const workingBlob = convertedFromHeic
+    ? await (deps.convertHeic ?? defaultConvertHeic)(file)
+    : file;
+
+  const resizedBlob = await (
+    deps.preResizeToMaxSide ??
+    ((blob: Blob, maxSide: number) => defaultPreResizeToMaxSide(blob, maxSide, revokeObjectUrl))
+  )(workingBlob, STANDARD_CANVAS_SIZE);
+
+  const cutoutBlob = await (deps.removeBackground ?? defaultRemoveBackground)(resizedBlob);
+
+  const finalWebp = await (
+    deps.composeStandardCanvas ??
+    ((blob, opts) => defaultComposeStandardCanvas(blob, opts, revokeObjectUrl))
+  )(cutoutBlob, {
+    size: STANDARD_CANVAS_SIZE,
+    paddingRatio: STANDARD_PADDING_RATIO,
+    backgroundColor: tokens.color.surface.garmentCanvas,
+    webpQuality: STANDARD_WEBP_QUALITY
+  });
+
+  return {
+    blob: finalWebp,
+    width: STANDARD_CANVAS_SIZE,
+    height: STANDARD_CANVAS_SIZE,
+    mimeType: "image/webp",
+    convertedFromHeic
+  };
+}
+
+export const ImagePipelineEngine = {
+  isHeicFile,
+  computeScaledDimensions,
+  computeSquarePlacement,
+  processGarmentImage
+};

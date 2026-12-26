@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  handleAnalyzeGarment,
+  parseAndSanitizeVisionResponse
+} from "../../../worker/src/routes/ai";
+import type { AuthorizedUser, R2BucketBinding, WorkerEnv } from "../../../worker/src/types";
+
+const VALID_UUID = "11111111-2222-4333-8444-555555555555";
+const user: AuthorizedUser = { uid: "uid-1", role: "user", status: "approved" };
+
+function mockBucketWithWebp(key: string): R2BucketBinding {
+  const bytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]);
+  return {
+    async get(requestedKey) {
+      if (requestedKey !== key) return null;
+      return {
+        key: requestedKey,
+        size: bytes.byteLength,
+        httpMetadata: { contentType: "image/webp" },
+        async arrayBuffer() {
+          return bytes.slice().buffer;
+        }
+      };
+    },
+    async put() {
+      return null;
+    },
+    async delete() {
+      return undefined;
+    }
+  };
+}
+
+describe("MOD-worker: Gemini Vision (ai.ts)", () => {
+  it("parsea y sanea enums inválidos y bloques markdown en la respuesta de visión", () => {
+    const raw = `\`\`\`json
+    {
+      "category": "outerwear",
+      "subcategory": "Sobrecamisa",
+      "layer": "inventado",
+      "primaryColor": "Azul Marino",
+      "secondaryColors": ["Crudo", ""],
+      "fit": "relaxed",
+      "material": "Algodón",
+      "seasons": ["autumn", "winter", "monsoon"],
+      "styleTags": ["smart-casual", "invalid-tag"],
+      "pattern": "plaid"
+    }
+    \`\`\``;
+
+    const attrs = parseAndSanitizeVisionResponse(raw);
+    expect(attrs.category).toBe("outerwear");
+    expect(attrs.layer).toBe("base");
+    expect(attrs.primaryColor).toBe("azul marino");
+    expect(attrs.secondaryColors).toEqual(["crudo"]);
+    expect(attrs.seasons).toEqual(["autumn", "winter"]);
+    expect(attrs.styleTags).toEqual(["smart-casual"]);
+    expect(attrs.pattern).toBe("plaid");
+  });
+
+  it("lee la imagen desde WARDROBE_BUCKET y devuelve atributos saneados de Gemini", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      category: "top",
+                      subcategory: "camiseta",
+                      layer: "base",
+                      primaryColor: "blanco",
+                      secondaryColors: [],
+                      fit: "regular",
+                      material: "algodón",
+                      seasons: ["spring", "summer"],
+                      styleTags: ["casual"],
+                      pattern: "solid"
+                    })
+                  }
+                ]
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      VISION_API_KEY: "test-gemini-key",
+      WARDROBE_BUCKET: mockBucketWithWebp(`uid-1/${VALID_UUID}.webp`)
+    };
+
+    const req = new Request("https://worker.test/api/ai/analyze-garment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: VALID_UUID })
+    });
+
+    const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { attributes: { category: string; primaryColor: string } };
+    expect(json.attributes.category).toBe("top");
+    expect(json.attributes.primaryColor).toBe("blanco");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("propaga 429 si Gemini agota la cuota gratuita", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("Quota exceeded", { status: 429 }));
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      VISION_API_KEY: "test-gemini-key",
+      WARDROBE_BUCKET: mockBucketWithWebp(`uid-1/${VALID_UUID}.webp`)
+    };
+
+    const req = new Request("https://worker.test/api/ai/analyze-garment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: VALID_UUID })
+    });
+
+    const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
+    expect(res.status).toBe(429);
+  });
+});

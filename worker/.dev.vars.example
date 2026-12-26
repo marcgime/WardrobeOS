@@ -1,0 +1,6 @@
+# Copiar a worker/.dev.vars para desarrollo local (ignorado por Git)
+# R2 se conecta mediante [[r2_buckets]] binding = "WARDROBE_BUCKET" en wrangler.toml (bucket 100 % privado)
+FIREBASE_PROJECT_ID=wardrobeos-2d9e0
+ALLOWED_ORIGINS=http://localhost:5173
+DEEPSEEK_API_KEY=
+VISION_API_KEY=

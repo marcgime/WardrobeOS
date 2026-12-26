@@ -1,0 +1,217 @@
+# ---------------------------------------------------------------------------
+# <PROYECTO> — archivos que no deben versionarse
+# Base agnóstica + apéndices por stack. Al copiar la plantilla a un proyecto,
+# elimina los apéndices que no apliquen y conserva los que sí.
+# ---------------------------------------------------------------------------
+
+# --- Secretos y credenciales -------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+secrets.json
+secrets.yaml
+secrets.yml
+google-services.json
+GoogleService-Info.plist
+.netrc
+.npmrc
+
+# --- Sistema operativo -------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+
+# --- Editores e IDE ----------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.history/
+.atom/
+.swiftpm/
+
+# --- Python / arnés ----------------------------------------------------------
+*.pyc
+*.pyo
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# --- Flutter / Dart ----------------------------------------------------------
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+/build/
+/coverage/
+app.*.symbols
+app.*.map.json
+.widget_preview/
+**/doc/api/
+
+# --- Android -----------------------------------------------------------------
+/android/.gradle/
+/android/local.properties
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+/android/captures/
+/android/.cxx/
+/android/key.properties
+**/*.jks
+**/*.keystore
+GeneratedPluginRegistrant.java
+
+# --- macOS / iOS -------------------------------------------------------------
+**/Flutter/ephemeral/
+**/Pods/
+**/.symlinks/
+**/xcuserdata/
+**/dgph
+**/ios/Flutter/.last_build_id
+
+# --- Linux / Windows ---------------------------------------------------------
+/linux/flutter/ephemeral/
+/windows/flutter/ephemeral/
+x64/
+x86/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.[Cc]ache
+!*.[Cc]ache/
+
+# --- Builds y binarios -------------------------------------------------------
+*.apk
+*.aab
+*.ipa
+*.app
+*.exe
+*.dll
+*.so
+*.dylib
+*.msi
+*.dmg
+*.deb
+*.rpm
+*.AppImage
+*.snap
+*.class
+
+# --- Medios y paquetes grandes ----------------------------------------------
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.webm
+*.m4v
+*.mp3
+*.flac
+*.wav
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.iso
+*.torrent
+
+# --- Logs y volcados ---------------------------------------------------------
+*.log
+*.trace
+*.stackdump
+hs_err_pid*
+replay_pid*
+
+# --- Estado local generado por el arnés -------------------------------------
+.ai-harness/memory/sync-state.json
+.ai-harness/memory/ephemeral_feedback/*
+!.ai-harness/memory/ephemeral_feedback/.gitkeep
+.tools/
+
+
+
+
+
+# --- Builds de módulos por plataforma ---------------------------------------
+
+/android/build/
+
+# Excepciones explícitas: binarios que el proyecto decida versionar
+# Ejemplo: !/android/app/src/main/jniLibs/**/*.so
+
+
+# --- Fin del .gitignore ------------------------------------------------------
+# Regla: una sección por tecnología o riesgo. Sin entradas huérfanas ni
+# excepciones implícitas: toda excepción se documenta en su línea.
+
+# Herramientas locales del arnés
+.tools/
+
+# >>> harness-launcher
+# =============================================================================
+# .gitignore — WardrobeOS
+# =============================================================================
+
+# --- Secretos, Entornos y Credenciales (PROHIBIDO EN GIT) ---
+.env
+.env.*
+!.env.example
+.dev.vars
+**/.dev.vars
+!**/.dev.vars.example
+.wrangler/
+*.pem
+*.key
+*.keystore
+*.p12
+
+# --- Sistema Operativo e IDEs ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- Caché del Arnés y Herramientas ---
+.tools/
+*.log
+replay_pid*
+coverage/
+
+# --- Node & Web / React Native ---
+node_modules/
+dist/
+build/
+.next/
+out/
+.expo/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+# <<< harness-launcher

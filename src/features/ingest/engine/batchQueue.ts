@@ -1,0 +1,205 @@
+import type {
+  ItemCategory,
+  ItemFit,
+  ItemLayer,
+  ItemPattern,
+  ItemSeason,
+  ItemStyleTag,
+  WardrobeItem
+} from "@/core/types/domain";
+import { processGarmentImage, type ProcessedGarmentBlob } from "./imagePipeline";
+
+export type BatchItemStage =
+  | "queued"
+  | "processing"
+  | "uploading"
+  | "analyzing"
+  | "saving"
+  | "done"
+  | "error";
+
+export interface BatchItemProgress {
+  index: number;
+  total: number;
+  fileName: string;
+  itemId: string;
+  stage: BatchItemStage;
+  aiFallback?: boolean;
+  errorMessage?: string;
+}
+
+export interface GarmentAiSuggestion {
+  category?: ItemCategory;
+  subcategory?: string;
+  layer?: ItemLayer;
+  primaryColor?: string;
+  secondaryColors?: string[];
+  fit?: ItemFit;
+  material?: string;
+  seasons?: ItemSeason[];
+  styleTags?: ItemStyleTag[];
+  pattern?: ItemPattern;
+  raw?: Record<string, unknown>;
+}
+
+export interface BatchIngestSummary {
+  total: number;
+  succeeded: number;
+  failed: number;
+  aiFallbackCount: number;
+  createdItemIds: string[];
+  errors: Array<{ fileName: string; message: string }>;
+}
+
+export interface UploadR2Result {
+  itemId: string;
+  imageKey: string;
+  imageUrl: string;
+}
+
+export interface BatchIngestAdapters {
+  ownerId: string;
+  generateId?: () => string;
+  processImage?: (file: File) => Promise<ProcessedGarmentBlob>;
+  uploadToR2: (itemId: string, webpBlob: Blob) => Promise<UploadR2Result>;
+  analyzeGarment?: (itemId: string) => Promise<GarmentAiSuggestion>;
+  saveDraftItem: (draft: WardrobeItem) => Promise<void>;
+  onProgress?: (progress: BatchItemProgress) => void;
+}
+
+export function buildEmptyDraftItem(
+  ownerId: string,
+  upload: UploadR2Result,
+  suggestion?: GarmentAiSuggestion,
+  nowIso: string = new Date().toISOString()
+): WardrobeItem {
+  return {
+    itemId: upload.itemId,
+    ownerId,
+    imageUrl: upload.imageUrl,
+    imageKey: upload.imageKey,
+    status: "draft_pending_review",
+    category: suggestion?.category ?? "top",
+    subcategory: suggestion?.subcategory ?? "",
+    layer: suggestion?.layer ?? "base",
+    primaryColor: suggestion?.primaryColor ?? "",
+    secondaryColors: suggestion?.secondaryColors ?? [],
+    fit: suggestion?.fit ?? "unknown",
+    material: suggestion?.material ?? "",
+    seasons: suggestion?.seasons ?? [],
+    styleTags: suggestion?.styleTags ?? [],
+    pattern: suggestion?.pattern ?? "solid",
+    ...(suggestion?.raw ? { aiRawResponse: suggestion.raw } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+}
+
+// @sdd CT-02
+export class BatchIngestQueue {
+  private readonly adapters: BatchIngestAdapters;
+
+  constructor(adapters: BatchIngestAdapters) {
+    this.adapters = adapters;
+  }
+
+  // @sdd BR-INGEST-01
+  async enqueueFiles(files: ReadonlyArray<File>): Promise<BatchIngestSummary> {
+    const generateId = this.adapters.generateId ?? (() => crypto.randomUUID());
+    const processImage = this.adapters.processImage ?? ((file: File) => processGarmentImage(file));
+
+    const createdItemIds: string[] = [];
+    const errors: Array<{ fileName: string; message: string }> = [];
+    let aiFallbackCount = 0;
+    const total = files.length;
+
+    // Procesamiento estrictamente secuencial (1 en 1) para proteger memoria en Safari iOS (FM-001)
+    for (let index = 0; index < total; index += 1) {
+      const file = files[index];
+      const itemId = generateId();
+
+      try {
+        this.adapters.onProgress?.({
+          index,
+          total,
+          fileName: file.name,
+          itemId,
+          stage: "processing"
+        });
+        const processed = await processImage(file);
+
+        this.adapters.onProgress?.({
+          index,
+          total,
+          fileName: file.name,
+          itemId,
+          stage: "uploading"
+        });
+        const upload = await this.adapters.uploadToR2(itemId, processed.blob);
+
+        let suggestion: GarmentAiSuggestion | undefined;
+        let aiFallback = false;
+
+        // @sdd BR-INGEST-03
+        if (this.adapters.analyzeGarment) {
+          this.adapters.onProgress?.({
+            index,
+            total,
+            fileName: file.name,
+            itemId,
+            stage: "analyzing"
+          });
+          try {
+            suggestion = await this.adapters.analyzeGarment(itemId);
+          } catch {
+            // Resiliencia FM-004: si falla Gemini o se agota la cuota, se conserva el borrador vacío
+            aiFallback = true;
+            aiFallbackCount += 1;
+          }
+        }
+
+        this.adapters.onProgress?.({
+          index,
+          total,
+          fileName: file.name,
+          itemId,
+          stage: "saving",
+          aiFallback
+        });
+        const draft = buildEmptyDraftItem(this.adapters.ownerId, upload, suggestion);
+        await this.adapters.saveDraftItem(draft);
+
+        createdItemIds.push(itemId);
+        this.adapters.onProgress?.({
+          index,
+          total,
+          fileName: file.name,
+          itemId,
+          stage: "done",
+          aiFallback
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Error desconocido al procesar la prenda.";
+        errors.push({ fileName: file.name, message });
+        this.adapters.onProgress?.({
+          index,
+          total,
+          fileName: file.name,
+          itemId,
+          stage: "error",
+          errorMessage: message
+        });
+      }
+    }
+
+    return {
+      total,
+      succeeded: createdItemIds.length,
+      failed: errors.length,
+      aiFallbackCount,
+      createdItemIds,
+      errors
+    };
+  }
+}

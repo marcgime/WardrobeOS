@@ -1,0 +1,25 @@
+name: Harness Quality Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Harness dependencies
+        run: pip install -r requirements.txt
+      - name: Run Harness Validator
+        run: python .ai-harness/skills/harness-validator/runner.py
+      - name: Run Preflight Checks
+        run: python .ai-harness/skills/preflight/runner.py
+      - name: Run SDD Sync Check
+        run: python .ai-harness/skills/sync-sdd/runner.py --check

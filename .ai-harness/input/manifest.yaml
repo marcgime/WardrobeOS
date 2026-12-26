@@ -1,0 +1,188 @@
+identity:
+  name: "WardrobeOS"
+  slug: "wardrobe-os"
+  description: "PWA minimalista de armario inteligente y estilista IA con procesamiento de imagen en cliente (WebAssembly/Canvas), catalogación multimodal y generación visual de looks por capas con coste operativo cercano a 0 €."
+  target_audience: "Usuarios finales privados (propietario e invitados aprobados mediante lista blanca) en móvil (iOS/Android) y escritorio."
+  archetype: "gui_app"
+
+stack:
+  stack_type: "node"
+  language: "TypeScript"
+  framework: "React + Vite + Tailwind CSS + Cloudflare Workers"
+  package_manager: "pnpm"
+  min_runtime_version: "Node.js 20+"
+  launch_command: "pnpm dev"
+  test_command: "pnpm test"
+
+architecture:
+  style: "Modular Feature-First"
+  layers:
+    - "core"
+    - "features"
+    - "worker"
+  persistence: "Cloud Firestore + Cloudflare R2 (imágenes WebP)"
+  forbidden_packages:
+    - "firebase/analytics"
+    - "@firebase/analytics"
+    - "posthog-js"
+    - "mixpanel-browser"
+    - "@amplitude/analytics-browser"
+    - "react-ga4"
+    - "@sentry/browser"
+  forbidden_imports:
+    - "src/features/* no puede importar internals de otra feature; solo contratos públicos o src/core/*"
+    - "src/* (frontend PWA) no puede importar secretos ni código del runtime de worker/*"
+
+scopes:
+  - name: "core"
+    title: "Núcleo compartido de la PWA"
+    description: "Configuración pública de Firebase, cliente HTTP autenticado hacia Cloudflare Workers, modelos de dominio compartidos, tokens de tema, enrutador y utilidades."
+    path_roots:
+      - "src/core/"
+      - "src/shared/"
+    forbidden_paths:
+      - "src/features/"
+      - "worker/"
+
+  - name: "auth"
+    title: "Autenticación y lista blanca"
+    description: "Inicio de sesión con Google mediante Firebase Auth, gestión de estado pending/approved/rejected y guardias de acceso en cliente."
+    path_roots:
+      - "src/features/auth/"
+    forbidden_paths:
+      - "src/features/wardrobe/"
+      - "src/features/ingest/"
+      - "src/features/stylist/"
+      - "src/features/admin/"
+      - "worker/"
+
+  - name: "ingest"
+    title: "Ingesta de imágenes, pipeline en cliente y revisión rápida"
+    description: "Subida individual y por lotes secuencial, conversión HEIC bajo demanda, redimensionado en canvas 800x800, recorte de fondo WASM, normalización de luz/contraste, compresión WebP, análisis IA de visión y revisión tipo cartas/tabla."
+    path_roots:
+      - "src/features/ingest/"
+    forbidden_paths:
+      - "src/features/auth/"
+      - "src/features/stylist/"
+      - "src/features/admin/"
+      - "worker/"
+
+  - name: "wardrobe"
+    title: "Gestión del armario e inventario"
+    description: "Cuadrícula responsive 1:1 sobre fondo blanco, filtros rápidos por categoría/color/temporada, ficha de detalle, edición de metadatos y borrado en cascada consistente."
+    path_roots:
+      - "src/features/wardrobe/"
+    forbidden_paths:
+      - "src/features/auth/"
+      - "src/features/admin/"
+      - "worker/"
+
+  - name: "stylist"
+    title: "Agente estilista IA y generador visual de looks"
+    description: "Selección de prenda base, modos trends y free_combo, compactación del inventario, validación anti-alucinación de itemId, collage visual flat-lay, edición manual de slots y guardado en outfits."
+    path_roots:
+      - "src/features/stylist/"
+    forbidden_paths:
+      - "src/features/auth/"
+      - "src/features/ingest/"
+      - "src/features/admin/"
+      - "worker/"
+
+  - name: "admin"
+    title: "Panel de administración y tendencias"
+    description: "Aprobación o revocación de usuarios en la lista blanca y gestión/refresco del caché global trends/current_season (exclusivo para role: admin)."
+    path_roots:
+      - "src/features/admin/"
+    forbidden_paths:
+      - "src/features/wardrobe/"
+      - "src/features/ingest/"
+      - "src/features/stylist/"
+      - "worker/"
+
+  - name: "worker"
+    title: "Proxy seguro en Cloudflare Workers"
+    description: "Validación de Firebase ID Token y estado approved/admin, presigned URLs y borrado en R2 con prefijo estricto /{uid}/{itemId}.webp, integración segura con Gemini API (visión) y DeepSeek API (estilista)."
+    path_roots:
+      - "worker/src/"
+    forbidden_paths:
+      - "src/"
+
+platform:
+  platforms:
+    - "Web PWA (iOS Safari)"
+    - "Web PWA (Android Chrome)"
+    - "Web Escritorio (Chrome, Edge, Safari, Firefox)"
+    - "Cloudflare Pages (Frontend)"
+    - "Cloudflare Workers (Proxy API)"
+  privacy_policy: "zero_telemetry"
+  secrets_management: "Cloudflare Workers Secrets (DEEPSEEK_API_KEY, VISION_API_KEY, credenciales R2); el frontend solo usa firebaseConfig público"
+
+ui:
+  has_ui: true
+  theme_preference: "light"
+  css_framework: "Tailwind CSS"
+  focus_navigation_required: false
+  key_components:
+    - "Barra de navegación adaptativa (barra inferior móvil / barra lateral compacta escritorio)"
+    - "Cuadrícula de armario 1:1 sobre fondo blanco con filtros rápidos"
+    - "Cola de revisión rápida tipo cartas (móvil) y tabla editable por lotes (escritorio)"
+    - "Collage visual flat-lay por capas con sustitución manual de slots"
+    - "Panel de administración de usuarios y caché de tendencias"
+
+failure_modes:
+  - id: "FM-01"
+    title: "Recarga forzada o OOM en Safari iOS durante procesamiento por lotes"
+    symptom: "Safari en iOS recarga la pestaña o se congela al subir más de 5 fotos simultáneamente."
+    root_cause: "Ejecutar múltiples instancias paralelas de @imgly/background-removal (ONNX/WASM) y canvas sin liberar ObjectURLs."
+    mitigation: "Procesar lotes estrictamente de forma secuencial (1 en 1), pre-redimensionar a máximo 800 px antes del recorte y llamar a URL.revokeObjectURL tras cada prenda."
+
+  - id: "FM-02"
+    title: "Objetos huérfanos en Cloudflare R2 o referencias rotas en outfits tras eliminar una prenda"
+    symptom: "La prenda desaparece del armario pero su WebP sigue ocupando cuota en R2 o los looks guardados muestran imágenes rotas."
+    root_cause: "Borrar solo el documento de Firestore sin ejecutar el borrado en cascada en R2 ni limpiar las referencias en outfits."
+    mitigation: "El borrado de una prenda debe eliminar el objeto /{uid}/{itemId}.webp vía Worker, borrar el documento en items y actualizar a null los slots afectados en outfits."
+
+  - id: "FM-03"
+    title: "Alucinación de itemId por parte del estilista IA (DeepSeek)"
+    symptom: "El collage intenta renderizar una prenda inexistente o lanza un error al resolver la URL de imagen."
+    root_cause: "Confiar ciegamente en los IDs devueltos en el JSON del LLM sin contrastarlos contra el inventario active del usuario."
+    mitigation: "Validar todos los itemId devueltos por DeepSeek contra el inventario local/Firestore del usuario; descartar o vaciar cualquier slot con ID inexistente antes de renderizar."
+
+  - id: "FM-04"
+    title: "Pérdida de imagen procesada si falla o se agota la cuota de la IA de visión (Gemini)"
+    symptom: "El usuario pierde la foto recortada y tiene que repetir la subida si la API de visión devuelve 429 o error de red."
+    root_cause: "Acoplar la subida a R2 y la creación del borrador al éxito obligatorio de /api/ai/analyze-garment."
+    mitigation: "Subir siempre el WebP a R2 y crear el documento draft_pending_review incluso si la visión IA falla, dejando los campos editables manualmente."
+
+  - id: "FM-05"
+    title: "Exposición de claves privadas o bypass de aislamiento por uid"
+    symptom: "Claves de DeepSeek, Gemini o R2 aparecen en el bundle cliente, o un usuario pending/ajeno accede a rutas R2 de otro uid."
+    root_cause: "Llamar a APIs de IA desde el frontend o firmar URLs de R2 usando un uid recibido en el body en lugar del token verificado."
+    mitigation: "Todas las claves residen exclusivamente en Cloudflare Workers Secrets; el Worker deriva el uid únicamente del Firebase ID Token verificado y comprueba status == approved."
+
+  - id: "FM-06"
+    title: "Valores visuales literales fuera del sistema de tokens"
+    symptom: "Colores HEX arbitrarios o estilos inline inconsistentes rompen la estética minimalista editorial."
+    root_cause: "Escribir valores HEX directos en componentes React/Tailwind en lugar de consumir los tokens semánticos."
+    mitigation: "Todos los colores y espaciados consumen tokens definidos en .ai-harness/design-system/tokens.json (salvo el blanco canónico #FFFFFF del lienzo de procesamiento en canvas)."
+
+adr_0001:
+  id: "ADR-0001"
+  title: "Arquitectura PWA serverless con procesamiento de imagen en cliente y proxy en Cloudflare Workers"
+  status: "Aceptada"
+  context: "WardrobeOS necesita un coste operativo cercano a 0 €, experiencia fluida en iOS/Android/escritorio, privacidad estricta por lista blanca y eliminación de fondo sin servidores GPU."
+  decision: "Adoptar React + Vite + TypeScript + Tailwind CSS (PWA en Cloudflare Pages) con estructura Modular Feature-First (src/ + worker/), procesamiento de imagen en cliente (Canvas + heic2any + @imgly/background-removal), persistencia en Cloud Firestore + Cloudflare R2 y proxy seguro en Cloudflare Workers con arquitectura dual de IA (Gemini API Free Tier para visión y DeepSeek API para estilista)."
+  consequences: "Coste operativo prácticamente nulo y cero egress de imágenes en R2; requiere control estricto de memoria secuencial en Safari iOS y validación JWT en cada endpoint del Worker."
+
+author:
+  name: "Marc Giménez"
+  bio: "Product Owner y creador de WardrobeOS."
+
+git_remote:
+  url: "https://github.com/marcgime/WardrobeOS.git"
+  provider: "github"
+  auth_protocol: "https"
+  setup_ci: true
+
+referenced_documents:
+  - ".ai-harness/input/prd_armario_inteligente_pwa.md"
