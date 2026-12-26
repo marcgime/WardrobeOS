@@ -189,6 +189,66 @@ describe("MOD-worker: Gemini Vision (ai.ts)", () => {
     expect(json.attributes.primaryColor).toBe("negro");
   });
 
+  it("reintenta sin thinkingConfig si gemini-2.5-flash devuelve 400", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Unknown name thinkingConfig" } }), {
+          status: 400
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        category: "bottom",
+                        subcategory: "pantalón vaquero",
+                        layer: "bottom",
+                        primaryColor: "azul",
+                        secondaryColors: [],
+                        fit: "regular",
+                        material: "denim",
+                        seasons: ["autumn", "winter"],
+                        styleTags: ["casual"],
+                        pattern: "solid"
+                      })
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const env: WorkerEnv = {
+      FIREBASE_PROJECT_ID: "wardrobeos-2d9e0",
+      VISION_API_KEY: "  test-gemini-key \n",
+      WARDROBE_BUCKET: mockBucketWithWebp(`uid-1/${VALID_UUID}.webp`)
+    };
+
+    const req = new Request("https://worker.test/api/ai/analyze-garment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: VALID_UUID })
+    });
+
+    const res = await handleAnalyzeGarment(req, env, user, {}, { fetchImpl: fetchMock });
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const json = (await res.json()) as {
+      attributes: { category: string; primaryColor: string };
+    };
+    expect(json.attributes.category).toBe("bottom");
+    expect(json.attributes.primaryColor).toBe("azul");
+  });
+
   it("genera 3-4 looks en JSON estricto llamando a DeepSeek", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

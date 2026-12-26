@@ -65,4 +65,29 @@ describe("MOD-core: WorkerApiClient", () => {
     }
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("propaga el campo message del cuerpo JSON de error del Worker en respuestas 502", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "VISION_UPSTREAM_ERROR",
+          message: "Gemini API (400): API key not valid."
+        }),
+        { status: 502, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const client = new WorkerApiClient({
+      baseUrl: "https://worker.example.com",
+      getIdToken: async () => "jwt",
+      fetchImpl: fetchMock
+    });
+
+    const result = await client.request("/api/ai/analyze-garment", { method: "POST" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("HTTP_ERROR");
+      expect(result.error.status).toBe(502);
+      expect(result.error.message).toBe("Gemini API (400): API key not valid.");
+    }
+  });
 });

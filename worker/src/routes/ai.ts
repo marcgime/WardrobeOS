@@ -1,7 +1,11 @@
 import { buildGarmentR2Key, isValidItemId } from "./r2";
 import type { AuthorizedUser, WorkerEnv } from "../types";
 
-const GEMINI_VISION_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+const GEMINI_VISION_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash"
+] as const;
 
 const VALID_CATEGORIES = new Set([
   "outerwear",
@@ -156,7 +160,8 @@ export async function handleAnalyzeGarment(
   corsHeaders: Record<string, string>,
   deps: AnalyzeGarmentDeps = {}
 ): Promise<Response> {
-  if (!env.VISION_API_KEY) {
+  const visionApiKey = (env.VISION_API_KEY ?? "").trim();
+  if (!visionApiKey) {
     return jsonResponse(
       { error: "VISION_NOT_CONFIGURED", message: "VISION_API_KEY no configurada en el Worker." },
       503,
@@ -211,21 +216,21 @@ export async function handleAnalyzeGarment(
   let lastStatus = 502;
   let lastUpstreamDetail = "";
 
-  for (const model of GEMINI_VISION_MODELS) {
+  const callGeminiModel = async (model: string, includeThinkingBudget: boolean) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      env.VISION_API_KEY
+      visionApiKey
     )}`;
 
     const generationConfig: Record<string, unknown> = {
       responseMimeType: "application/json",
       temperature: 0.1
     };
-    if (model.startsWith("gemini-2.5")) {
+    if (includeThinkingBudget && model.startsWith("gemini-2.5")) {
       // Desactiva el modo pensamiento para evitar partes `thought: true` y reducir latencia
       generationConfig.thinkingConfig = { thinkingBudget: 0 };
     }
 
-    const geminiRes = await fetchImpl(endpoint, {
+    return fetchImpl(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -249,6 +254,15 @@ export async function handleAnalyzeGarment(
         generationConfig
       })
     });
+  };
+
+  for (const model of GEMINI_VISION_MODELS) {
+    let geminiRes = await callGeminiModel(model, true);
+
+    if (geminiRes.status === 400 && model.startsWith("gemini-2.5")) {
+      // Reintenta sin thinkingConfig por si el endpoint/modelo rechaza ese parámetro
+      geminiRes = await callGeminiModel(model, false);
+    }
 
     if (!geminiRes.ok) {
       lastStatus = geminiRes.status;
@@ -258,7 +272,7 @@ export async function handleAnalyzeGarment(
       } catch {
         lastUpstreamDetail = "";
       }
-      // Reintenta con el modelo gratuito de respaldo ante 404/429/5xx
+      // Reintenta con el siguiente modelo gratuito ante 404/429/5xx
       if (geminiRes.status === 404 || geminiRes.status === 429 || geminiRes.status >= 500) {
         continue;
       }

@@ -90,10 +90,22 @@ export class WorkerApiClient {
       }
 
       if (!response.ok) {
+        let serverMessage = "";
+        try {
+          const errJson = (await response.json()) as { message?: string; error?: string };
+          serverMessage =
+            typeof errJson.message === "string" && errJson.message.trim()
+              ? errJson.message.trim()
+              : typeof errJson.error === "string" && errJson.error.trim()
+                ? errJson.error.trim()
+                : "";
+        } catch {
+          serverMessage = "";
+        }
         return err({
           code: "HTTP_ERROR",
           status: response.status,
-          message: `El Worker respondió con estado HTTP ${response.status}.`
+          message: serverMessage || `El Worker respondió con estado HTTP ${response.status}.`
         });
       }
 
@@ -160,10 +172,20 @@ export class WorkerApiClient {
         return err({ code: "FORBIDDEN", status: 403, message: "Usuario no aprobado." });
       }
       if (!response.ok) {
+        let serverMessage = "";
+        try {
+          const errJson = (await response.json()) as { message?: string; error?: string };
+          serverMessage =
+            typeof errJson.message === "string" && errJson.message.trim()
+              ? errJson.message.trim()
+              : "";
+        } catch {
+          serverMessage = "";
+        }
         return err({
           code: "HTTP_ERROR",
           status: response.status,
-          message: `Error al subir binario al Worker (HTTP ${response.status}).`
+          message: serverMessage || `Error al subir binario al Worker (HTTP ${response.status}).`
         });
       }
 
