@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { UserPlus, Trash2, Check, Ban } from "lucide-react";
+import { getFirebaseDb } from "@/core/firebase/firebaseApp";
+import type { UserProfile, UserStatus } from "@/core/types/domain";
+import {
+  AdminUsersService,
+  createFirestoreAdminUsersAdapter,
+  type WhitelistEntry
+} from "../services/adminUsersService";
+
+interface AdminPageProps {
+  profile: UserProfile;
+}
+
+export function AdminPage({ profile }: AdminPageProps) {
+  const [whitelist, setWhitelist] = useState<WhitelistEntry[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
+  const [newEmail, setNewEmail] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const service = useMemo(
+    () => new AdminUsersService(createFirestoreAdminUsersAdapter(getFirebaseDb())),
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void Promise.all([service.listWhitelistEmails(profile), service.listUsers(profile, "all")])
+      .then(([wl, us]) => {
+        if (active) {
+          setWhitelist(wl);
+          setUsers(us);
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "No se pudo cargar el panel de admin.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, service]);
+
+  const handleAddWhitelist = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newEmail.trim()) return;
+    setError(null);
+    try {
+      const entry = await service.addWhitelistEmail(profile, newEmail);
+      setWhitelist((prev) => [...prev.filter((item) => item.email !== entry.email), entry]);
+      setNewEmail("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al añadir el correo.");
+    }
+  };
+
+  const handleRemoveWhitelist = async (email: string) => {
+    setError(null);
+    try {
+      await service.removeWhitelistEmail(profile, email);
+      setWhitelist((prev) => prev.filter((item) => item.email !== email));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al eliminar el correo.");
+    }
+  };
+
+  const handleUserStatus = async (uid: string, status: "approved" | "rejected") => {
+    setError(null);
+    try {
+      await service.setUserStatus(profile, uid, status);
+      setUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, status } : u)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al actualizar el usuario.");
+    }
+  };
+
+  const visibleUsers =
+    statusFilter === "all" ? users : users.filter((u) => u.status === statusFilter);
+
+  return (
+    <section className="space-y-8">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink-primary">Administración</h1>
+        <p className="text-sm text-ink-secondary">
+          Gestiona la lista blanca de correos autorizados y aprueba o revoca usuarios registrados.
+        </p>
+      </header>
+
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-md border border-status-error bg-surface-base px-3 py-2 text-xs text-status-error"
+        >
+          {error}
+        </div>
+      ) : null}
+
+      {/* Bloque 1: Lista blanca de emails */}
+      <div className="rounded-lg border border-border-subtle bg-surface-elevated p-5 space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold text-ink-primary">Lista blanca de emails</h2>
+          <p className="text-xs text-ink-secondary">
+            Cualquier correo añadido aquí entrará directamente como aprobado al iniciar sesión con
+            Google o con email y contraseña.
+          </p>
+        </div>
+
+        <form onSubmit={(e) => void handleAddWhitelist(e)} className="flex flex-wrap gap-2">
+          <input
+            type="email"
+            required
+            aria-label="Correo a autorizar"
+            placeholder="invitado@gmail.com"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            className="flex-1 min-w-[220px] rounded-md border border-border-subtle bg-surface-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-disabled"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-onAccent hover:bg-accent-hover transition-colors"
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span>Autorizar email</span>
+          </button>
+        </form>
+
+        {loading ? (
+          <p className="text-xs text-ink-secondary">Cargando lista blanca…</p>
+        ) : whitelist.length === 0 ? (
+          <p className="text-xs text-ink-secondary">
+            Aún no hay correos invitados en la lista blanca (solo tú como administrador).
+          </p>
+        ) : (
+          <ul className="divide-y divide-border-subtle border-t border-border-subtle">
+            {whitelist.map((entry) => (
+              <li key={entry.email} className="flex items-center justify-between py-2.5 text-sm">
+                <span className="text-ink-primary">{entry.email}</span>
+                <button
+                  type="button"
+                  aria-label={`Quitar ${entry.email} de la lista blanca`}
+                  onClick={() => void handleRemoveWhitelist(entry.email)}
+                  className="p-1 text-ink-disabled hover:text-status-error transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Bloque 2: Usuarios registrados */}
+      <div className="rounded-lg border border-border-subtle bg-surface-elevated p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink-primary">Usuarios registrados</h2>
+          <div className="flex gap-1.5">
+            {(["all", "pending", "approved", "rejected"] as const).map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={[
+                  "rounded-full px-3 py-1 text-xs border transition-colors",
+                  statusFilter === status
+                    ? "bg-accent text-accent-onAccent border-accent"
+                    : "bg-surface-canvas text-ink-secondary border-border-subtle"
+                ].join(" ")}
+              >
+                {status === "all" ? "Todos" : status}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-ink-secondary">Cargando usuarios…</p>
+        ) : visibleUsers.length === 0 ? (
+          <p className="text-xs text-ink-secondary">No hay usuarios en este filtro.</p>
+        ) : (
+          <ul className="divide-y divide-border-subtle border-t border-border-subtle">
+            {visibleUsers.map((u) => (
+              <li key={u.uid} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-ink-primary truncate">
+                    {u.displayName}{" "}
+                    <span className="text-xs font-normal text-ink-secondary">({u.role})</span>
+                  </p>
+                  <p className="text-xs text-ink-secondary truncate">
+                    {u.email} · estado: <strong>{u.status}</strong>
+                  </p>
+                </div>
+
+                {u.uid !== profile.uid ? (
+                  <div className="flex items-center gap-2">
+                    {u.status !== "approved" ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleUserStatus(u.uid, "approved")}
+                        className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-onAccent hover:bg-accent-hover"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Aprobar</span>
+                      </button>
+                    ) : null}
+                    {u.status !== "rejected" ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleUserStatus(u.uid, "rejected")}
+                        className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-2.5 py-1.5 text-xs text-status-error hover:bg-surface-inset"
+                      >
+                        <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Revocar</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <span className="text-xs text-ink-disabled">Tu cuenta</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

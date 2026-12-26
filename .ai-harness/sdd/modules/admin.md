@@ -62,7 +62,6 @@ sequenceDiagram
 
 ## 5. Mapa de implementación
 
-> Módulo planificado para la Fase 5 (sin archivos de código todavía).
-
 | Contrato / Flujo | Símbolo de código | Ruta en disco | Pruebas unitarias |
 |---|---|---|---|
+| CT-01 | `AdminUsersService` | `src/features/admin/services/adminUsersService.ts` | `tests/unit/admin/admin_users_service.test.ts` |

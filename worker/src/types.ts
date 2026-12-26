@@ -28,6 +28,7 @@ export interface StaticAssetsBinding {
 
 export interface WorkerEnv {
   FIREBASE_PROJECT_ID: string;
+  ADMIN_EMAIL?: string;
   ALLOWED_ORIGINS?: string;
   DEEPSEEK_API_KEY?: string;
   VISION_API_KEY?: string;

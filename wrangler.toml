@@ -10,6 +10,7 @@ run_worker_first = ["/api/*"]
 
 [vars]
 FIREBASE_PROJECT_ID = "wardrobeos-2d9e0"
+ADMIN_EMAIL = "marcgime@gmail.com"
 ALLOWED_ORIGINS = "http://localhost:5173"
 
 [[r2_buckets]]

@@ -30,6 +30,7 @@ interface JwtPayload {
   iss?: string;
   aud?: string;
   sub?: string;
+  email?: string;
   exp?: number;
   iat?: number;
 }
@@ -215,6 +216,20 @@ export async function verifyAuthorizedUser(
         status: 401,
         code: "INVALID_TOKEN",
         message: "Firma criptográfica del token inválida."
+      }
+    };
+  }
+
+  const bootstrapAdminEmail = (env.ADMIN_EMAIL ?? "marcgime@gmail.com").trim().toLowerCase();
+  const tokenEmail = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+
+  if (tokenEmail && tokenEmail === bootstrapAdminEmail) {
+    return {
+      ok: true,
+      user: {
+        uid: payload.sub,
+        role: "admin",
+        status: "approved"
       }
     };
   }

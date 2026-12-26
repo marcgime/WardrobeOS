@@ -13,6 +13,7 @@ import {
 } from "@/features/auth";
 import { IngestPage, ReviewPage } from "@/features/ingest";
 import { WardrobePage } from "@/features/wardrobe";
+import { AdminPage } from "@/features/admin";
 
 function SectionPlaceholder({ title, description }: { title: string; description: string }) {
   return (
@@ -70,7 +71,7 @@ export function App() {
     return () => unsubscribe();
   }, [authService]);
 
-  const handleSignIn = async () => {
+  const handleSignInGoogle = async () => {
     if (!authService) return;
     setAuthError(null);
     setIsSubmitting(true);
@@ -78,6 +79,36 @@ export function App() {
       await authService.signInWithGoogle();
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Error al iniciar sesión con Google.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSignInEmail = async (email: string, password: string) => {
+    if (!authService) return;
+    setAuthError(null);
+    setIsSubmitting(true);
+    try {
+      await authService.signInWithEmail(email, password);
+    } catch (error) {
+      setAuthError(
+        error instanceof Error ? error.message : "Credenciales inválidas al iniciar sesión."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSignUpEmail = async (email: string, password: string) => {
+    if (!authService) return;
+    setAuthError(null);
+    setIsSubmitting(true);
+    try {
+      await authService.signUpWithEmail(email, password);
+    } catch (error) {
+      setAuthError(
+        error instanceof Error ? error.message : "No se pudo crear la cuenta con ese correo."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -101,7 +132,9 @@ export function App() {
               />
             ) : (
               <LoginPage
-                onSignIn={handleSignIn}
+                onSignInGoogle={handleSignInGoogle}
+                onSignInEmail={handleSignInEmail}
+                onSignUpEmail={handleSignUpEmail}
                 errorMessage={authError}
                 isSubmitting={isSubmitting}
               />
@@ -185,10 +218,7 @@ export function App() {
             <AuthGuard authState={authState} requireAdmin>
               {authState.status === "authenticated" ? (
                 <AppShell profile={authState.profile} onSignOut={() => void handleSignOut()}>
-                  <SectionPlaceholder
-                    title="Administración"
-                    description="Gestión de lista blanca y caché de tendencias (disponible en Fase 5)."
-                  />
+                  <AdminPage profile={authState.profile} />
                 </AppShell>
               ) : null}
             </AuthGuard>
