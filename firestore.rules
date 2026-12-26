@@ -61,7 +61,7 @@ service cloud.firestore {
         || (isBootstrapAdmin() && request.auth.uid == uid && request.resource.data.role == 'admin' && request.resource.data.status == 'approved')
         || (isSignedIn() && request.auth.uid == uid && isEmailWhitelisted() && request.resource.data.role == 'user' && request.resource.data.status == 'approved');
 
-      allow delete: if false;
+      allow delete: if isAdmin() && request.auth.uid != uid;
     }
 
     match /items/{itemId} {

@@ -59,4 +59,23 @@ describe("MOD-admin: AdminUsersService", () => {
       /propio acceso/i
     );
   });
+
+  it("impide al administrador eliminar su propia cuenta y permite eliminar a otros usuarios", async () => {
+    const deleteUserCascade = vi.fn().mockResolvedValue(undefined);
+    const sendPasswordReset = vi.fn().mockResolvedValue(undefined);
+    const service = new AdminUsersService({
+      ...makeAdapter(),
+      deleteUserCascade,
+      sendPasswordReset
+    });
+
+    await expect(service.deleteUserCompletely(adminProfile, "uid-admin")).rejects.toThrow(
+      /propia cuenta/i
+    );
+    await service.deleteUserCompletely(adminProfile, "uid-user");
+    expect(deleteUserCascade).toHaveBeenCalledWith("uid-user");
+
+    await service.sendUserPasswordReset(adminProfile, "Amigo@Gmail.com");
+    expect(sendPasswordReset).toHaveBeenCalledWith("amigo@gmail.com");
+  });
 });

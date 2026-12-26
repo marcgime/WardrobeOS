@@ -12,6 +12,12 @@ export interface R2ObjectLike {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
+export interface R2ListResultLike {
+  readonly objects: ReadonlyArray<{ readonly key: string }>;
+  readonly truncated: boolean;
+  readonly cursor?: string;
+}
+
 export interface R2BucketBinding {
   get(key: string): Promise<R2ObjectLike | null>;
   put(
@@ -20,6 +26,7 @@ export interface R2BucketBinding {
     options?: { httpMetadata?: R2HttpMetadata }
   ): Promise<R2ObjectLike | null>;
   delete(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string }): Promise<R2ListResultLike>;
 }
 
 export interface StaticAssetsBinding {
@@ -32,6 +39,7 @@ export interface WorkerEnv {
   ALLOWED_ORIGINS?: string;
   DEEPSEEK_API_KEY?: string;
   VISION_API_KEY?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   WARDROBE_BUCKET?: R2BucketBinding;
   ASSETS?: StaticAssetsBinding;
 }

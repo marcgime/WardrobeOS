@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { UserPlus, Trash2, Check, Ban, KeyRound } from "lucide-react";
-import { getFirebaseDb } from "@/core/firebase/firebaseApp";
+import { UserPlus, Trash2, Check, Ban, KeyRound, Mail } from "lucide-react";
+import { getFirebaseAuth, getFirebaseDb } from "@/core/firebase/firebaseApp";
+import { WorkerApiClient } from "@/core/api/workerClient";
 import type { UserProfile, UserStatus } from "@/core/types/domain";
 import {
   AdminUsersService,
@@ -11,9 +12,14 @@ import {
 interface AdminPageProps {
   profile: UserProfile;
   onSetPassword?: (newPassword: string) => Promise<"linked" | "updated">;
+  onSendUserPasswordReset?: (email: string) => Promise<void>;
 }
 
-export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
+export function AdminPage({
+  profile,
+  onSetPassword,
+  onSendUserPasswordReset
+}: AdminPageProps) {
   const [whitelist, setWhitelist] = useState<WhitelistEntry[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [statusFilter, setStatusFilter] = useState<UserStatus | "all">("all");
@@ -23,12 +29,39 @@ export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [busyUid, setBusyUid] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const service = useMemo(
-    () => new AdminUsersService(createFirestoreAdminUsersAdapter(getFirebaseDb())),
+  const workerClient = useMemo(
+    () =>
+      new WorkerApiClient({
+        baseUrl: import.meta.env.VITE_WORKER_URL ?? "",
+        getIdToken: async () => {
+          const user = getFirebaseAuth().currentUser;
+          return user ? user.getIdToken() : null;
+        }
+      }),
     []
+  );
+
+  const service = useMemo(
+    () =>
+      new AdminUsersService(
+        createFirestoreAdminUsersAdapter(getFirebaseDb(), {
+          deleteUserCascade: async (uid) => {
+            const res = await workerClient.request(`/api/admin/users/${encodeURIComponent(uid)}`, {
+              method: "DELETE"
+            });
+            if (!res.ok) {
+              throw new Error(res.error.message);
+            }
+          },
+          sendPasswordReset: onSendUserPasswordReset
+        })
+      ),
+    [workerClient, onSendUserPasswordReset]
   );
 
   useEffect(() => {
@@ -80,11 +113,51 @@ export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
 
   const handleUserStatus = async (uid: string, status: "approved" | "rejected") => {
     setError(null);
+    setActionNotice(null);
     try {
       await service.setUserStatus(profile, uid, status);
       setUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, status } : u)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al actualizar el usuario.");
+    }
+  };
+
+  const handleSendResetToUser = async (target: UserProfile) => {
+    setError(null);
+    setActionNotice(null);
+    setBusyUid(target.uid);
+    try {
+      await service.sendUserPasswordReset(profile, target.email);
+      setActionNotice(`Enlace de restablecimiento enviado a ${target.email}.`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo enviar el correo de restablecimiento al usuario."
+      );
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleDeleteUser = async (target: UserProfile) => {
+    const confirmed = window.confirm(
+      `¿Eliminar por completo a ${target.email}? Se borrará de Firebase Authentication, Firestore y todas sus fotos en Cloudflare R2. Esta acción es irreversible.`
+    );
+    if (!confirmed) return;
+
+    setError(null);
+    setActionNotice(null);
+    setBusyUid(target.uid);
+    try {
+      await service.deleteUserCompletely(profile, target.uid);
+      setUsers((prev) => prev.filter((u) => u.uid !== target.uid));
+      setWhitelist((prev) => prev.filter((w) => w.email !== target.email.trim().toLowerCase()));
+      setActionNotice(`Usuario ${target.email} eliminado por completo.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al eliminar el usuario.");
+    } finally {
+      setBusyUid(null);
     }
   };
 
@@ -143,6 +216,15 @@ export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
           className="rounded-md border border-status-error bg-surface-base px-3 py-2 text-xs text-status-error"
         >
           {error}
+        </div>
+      ) : null}
+
+      {actionNotice ? (
+        <div
+          role="status"
+          className="rounded-md border border-status-success bg-surface-base px-3 py-2 text-xs text-status-success"
+        >
+          {actionNotice}
         </div>
       ) : null}
 
@@ -242,12 +324,13 @@ export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
                 </div>
 
                 {u.uid !== profile.uid ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {u.status !== "approved" ? (
                       <button
                         type="button"
+                        disabled={busyUid === u.uid}
                         onClick={() => void handleUserStatus(u.uid, "approved")}
-                        className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-onAccent hover:bg-accent-hover"
+                        className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-onAccent hover:bg-accent-hover disabled:opacity-50"
                       >
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Aprobar</span>
@@ -256,13 +339,34 @@ export function AdminPage({ profile, onSetPassword }: AdminPageProps) {
                     {u.status !== "rejected" ? (
                       <button
                         type="button"
+                        disabled={busyUid === u.uid}
                         onClick={() => void handleUserStatus(u.uid, "rejected")}
-                        className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-2.5 py-1.5 text-xs text-status-error hover:bg-surface-inset"
+                        className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-2.5 py-1.5 text-xs text-status-warning hover:bg-surface-inset disabled:opacity-50"
                       >
                         <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Revocar</span>
                       </button>
                     ) : null}
+                    {onSendUserPasswordReset && u.email ? (
+                      <button
+                        type="button"
+                        disabled={busyUid === u.uid}
+                        onClick={() => void handleSendResetToUser(u)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-surface-inset disabled:opacity-50"
+                      >
+                        <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Restablecer clave</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={busyUid === u.uid}
+                      onClick={() => void handleDeleteUser(u)}
+                      className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-2.5 py-1.5 text-xs text-status-error hover:bg-surface-inset disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Eliminar</span>
+                    </button>
                   </div>
                 ) : (
                   <span className="text-xs text-ink-disabled">Tu cuenta</span>

@@ -1,4 +1,5 @@
 import { verifyAuthorizedUser, type VerifyTokenDeps } from "./auth/verifyToken";
+import { handleDeleteUserCascade, type AdminUsersRouteDeps } from "./routes/adminUsers";
 import { handleAnalyzeGarment, type AnalyzeGarmentDeps } from "./routes/ai";
 import {
   handleDeleteObject,
@@ -47,11 +48,12 @@ const DEFERRED_PROTECTED_ROUTES = new Set([
 ]);
 
 const R2_OBJECT_PATH_PREFIX = "/api/r2/object/";
+const ADMIN_USERS_PATH_PREFIX = "/api/admin/users/";
 
 export async function handleWorkerRequest(
   request: Request,
   env: WorkerEnv,
-  deps: VerifyTokenDeps & AnalyzeGarmentDeps = {}
+  deps: VerifyTokenDeps & AnalyzeGarmentDeps & AdminUsersRouteDeps = {}
 ): Promise<Response> {
   const corsHeaders = buildCorsHeaders(request, env);
 
@@ -100,6 +102,26 @@ export async function handleWorkerRequest(
       return handleGetObject(env, auth.user, itemId, corsHeaders);
     }
     return handleDeleteObject(env, auth.user, itemId, corsHeaders);
+  }
+
+  if (url.pathname.startsWith(ADMIN_USERS_PATH_PREFIX)) {
+    if (method !== "DELETE") {
+      return jsonResponse(
+        { error: "METHOD_NOT_ALLOWED", message: "Método HTTP no soportado." },
+        405,
+        corsHeaders
+      );
+    }
+    const targetUid = decodeURIComponent(url.pathname.slice(ADMIN_USERS_PATH_PREFIX.length));
+    const auth = await verifyAuthorizedUser(request, env, { requireAdmin: true }, deps);
+    if (!auth.ok) {
+      return jsonResponse(
+        { error: auth.error.code, message: auth.error.message },
+        auth.error.status,
+        corsHeaders
+      );
+    }
+    return handleDeleteUserCascade(env, auth.user, targetUid, corsHeaders, deps);
   }
 
   if (routeKey === "POST /api/ai/analyze-garment") {

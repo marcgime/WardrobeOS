@@ -250,6 +250,9 @@ export function App() {
                         ? (newPassword) => authService.setOrUpdatePassword(newPassword)
                         : undefined
                     }
+                    onSendUserPasswordReset={
+                      authService ? (email) => authService.sendPasswordReset(email) : undefined
+                    }
                   />
                 </AppShell>
               ) : null}

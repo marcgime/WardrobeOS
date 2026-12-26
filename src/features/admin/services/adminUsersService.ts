@@ -21,13 +21,21 @@ export interface AdminUsersAdapter {
   listWhitelist(): Promise<WhitelistEntry[]>;
   putWhitelist(entry: WhitelistEntry): Promise<void>;
   deleteWhitelist(email: string): Promise<void>;
+  deleteUserCascade?(uid: string): Promise<void>;
+  sendPasswordReset?(email: string): Promise<void>;
 }
 
 export function normalizeWhitelistEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function createFirestoreAdminUsersAdapter(db: Firestore): AdminUsersAdapter {
+export function createFirestoreAdminUsersAdapter(
+  db: Firestore,
+  extras: {
+    deleteUserCascade?: (uid: string) => Promise<void>;
+    sendPasswordReset?: (email: string) => Promise<void>;
+  } = {}
+): AdminUsersAdapter {
   return {
     async listUsers(): Promise<UserProfile[]> {
       const snap = await getDocs(collection(db, "users"));
@@ -45,7 +53,9 @@ export function createFirestoreAdminUsersAdapter(db: Firestore): AdminUsersAdapt
     },
     async deleteWhitelist(email): Promise<void> {
       await deleteDoc(doc(db, "whitelist", email));
-    }
+    },
+    deleteUserCascade: extras.deleteUserCascade,
+    sendPasswordReset: extras.sendPasswordReset
   };
 }
 
@@ -113,5 +123,28 @@ export class AdminUsersService {
       throw new Error("No puedes eliminar tu propio correo de administrador.");
     }
     await this.adapter.deleteWhitelist(email);
+  }
+
+  async deleteUserCompletely(actor: UserProfile, targetUid: string): Promise<void> {
+    this.assertAdmin(actor);
+    if (actor.uid === targetUid) {
+      throw new Error("El administrador no puede eliminar su propia cuenta.");
+    }
+    if (!this.adapter.deleteUserCascade) {
+      throw new Error("El adaptador de borrado completo de usuarios no está configurado.");
+    }
+    await this.adapter.deleteUserCascade(targetUid);
+  }
+
+  async sendUserPasswordReset(actor: UserProfile, rawEmail: string): Promise<void> {
+    this.assertAdmin(actor);
+    const email = normalizeWhitelistEmail(rawEmail);
+    if (!email || !email.includes("@")) {
+      throw new Error("Correo electrónico no válido para restablecer contraseña.");
+    }
+    if (!this.adapter.sendPasswordReset) {
+      throw new Error("El adaptador de restablecimiento de contraseña no está configurado.");
+    }
+    await this.adapter.sendPasswordReset(email);
   }
 }
