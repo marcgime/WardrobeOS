@@ -3,6 +3,7 @@
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -97,6 +98,14 @@ export class AuthService {
       password
     );
     return credential.user;
+  }
+
+  async sendPasswordReset(email: string): Promise<void> {
+    const normalized = normalizeEmail(email);
+    if (!normalized || !normalized.includes("@")) {
+      throw new Error("Introduce tu correo electrónico para recibir el enlace de recuperación.");
+    }
+    await sendPasswordResetEmail(this.auth, normalized);
   }
 
   async signOut(): Promise<void> {

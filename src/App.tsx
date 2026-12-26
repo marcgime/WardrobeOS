@@ -27,6 +27,7 @@ function SectionPlaceholder({ title, description }: { title: string; description
 export function App() {
   const [authState, setAuthState] = useState<AuthViewState>({ status: "loading" });
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const authService = useMemo(() => {
@@ -102,12 +103,34 @@ export function App() {
   const handleSignUpEmail = async (email: string, password: string) => {
     if (!authService) return;
     setAuthError(null);
+    setAuthInfo(null);
     setIsSubmitting(true);
     try {
       await authService.signUpWithEmail(email, password);
     } catch (error) {
       setAuthError(
         error instanceof Error ? error.message : "No se pudo crear la cuenta con ese correo."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    if (!authService) return;
+    setAuthError(null);
+    setAuthInfo(null);
+    setIsSubmitting(true);
+    try {
+      await authService.sendPasswordReset(email);
+      setAuthInfo(
+        "Hemos enviado un correo para restablecer o definir tu contraseña. Revisa tu bandeja de entrada (y spam)."
+      );
+    } catch (error) {
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo enviar el correo de recuperación de contraseña."
       );
     } finally {
       setIsSubmitting(false);
@@ -135,7 +158,9 @@ export function App() {
                 onSignInGoogle={handleSignInGoogle}
                 onSignInEmail={handleSignInEmail}
                 onSignUpEmail={handleSignUpEmail}
+                onResetPassword={handleResetPassword}
                 errorMessage={authError}
+                infoMessage={authInfo}
                 isSubmitting={isSubmitting}
               />
             )

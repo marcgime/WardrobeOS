@@ -4,7 +4,9 @@ interface LoginPageProps {
   onSignInGoogle: () => Promise<void>;
   onSignInEmail: (email: string, password: string) => Promise<void>;
   onSignUpEmail: (email: string, password: string) => Promise<void>;
+  onResetPassword: (email: string) => Promise<void>;
   errorMessage?: string | null;
+  infoMessage?: string | null;
   isSubmitting?: boolean;
 }
 
@@ -12,7 +14,9 @@ export function LoginPage({
   onSignInGoogle,
   onSignInEmail,
   onSignUpEmail,
+  onResetPassword,
   errorMessage,
+  infoMessage,
   isSubmitting = false
 }: LoginPageProps) {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -45,6 +49,15 @@ export function LoginPage({
             className="rounded-md border border-status-error bg-surface-base px-3 py-2 text-xs text-status-error"
           >
             {errorMessage}
+          </div>
+        ) : null}
+
+        {infoMessage ? (
+          <div
+            role="status"
+            className="rounded-md border border-status-success bg-surface-base px-3 py-2 text-xs text-status-success"
+          >
+            {infoMessage}
           </div>
         ) : null}
 
@@ -81,9 +94,24 @@ export function LoginPage({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="auth-password" className="block text-xs font-medium text-ink-secondary">
-              Contraseña
-            </label>
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="auth-password"
+                className="block text-xs font-medium text-ink-secondary"
+              >
+                Contraseña
+              </label>
+              {mode === "signin" ? (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void onResetPassword(email)}
+                  className="text-xs text-ink-secondary underline hover:text-ink-primary disabled:opacity-50"
+                >
+                  ¿Has olvidado tu contraseña?
+                </button>
+              ) : null}
+            </div>
             <input
               id="auth-password"
               type="password"
